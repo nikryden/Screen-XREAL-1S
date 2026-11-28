@@ -11,7 +11,8 @@ public sealed class EyeFrame : IDisposable
 {
     private byte[]? _buffer;
 
-    internal EyeFrame(ulong timestampNs, int width, int height, int stride, ReadOnlySpan<byte> pixels)
+    /// <summary>A frame with a copy of <paramref name="pixels"/> (e.g. the decoded luma plane of the colour camera).</summary>
+    public EyeFrame(ulong timestampNs, int width, int height, int stride, ReadOnlySpan<byte> pixels)
     {
         TimestampNs = timestampNs;
         Width = width;

@@ -12,13 +12,10 @@ public sealed record HandCalibrationOutcome(bool Accepted, HandCalibration Calib
 /// Feed every frame to <see cref="OnFrame"/> while <see cref="Active"/>; run the engine with dwell clicks only and
 /// output off (a relaxed hand reads close to "pinched": E3 test 2026-11-01, 7 of 8 calibrations spoiled by stray pinches).
 /// </summary>
-public sealed class HandCalibrationRun(HandTargetWindow? window, HandCalibrationStore store)
+public sealed class HandCalibrationRun(HandTargetWindow? window, HandCalibrationStore store, System.Drawing.Size camera)
 {
     /// <summary>Largest accepted RMS error (screen fractions); a wrong point skews the whole screen.</summary>
     public const double MaxError = 0.1;
-
-    /// <summary>Eye camera picture size used for the default mapping and the reachability check.</summary>
-    public const int EyeWidth = 504, EyeHeight = 378;
 
     /// <summary>A screen corner closer than this to the camera edge (px) cannot be reached reliably.</summary>
     public const double CameraEdgeMargin = 25;
@@ -39,13 +36,15 @@ public sealed class HandCalibrationRun(HandTargetWindow? window, HandCalibration
     public event Action<int>? PointTaken;
 
     /// <summary>The saved calibration, or null when none is saved or it is too poor to use.</summary>
-    public static HandCalibrationStore.Saved? LoadUsable(HandCalibrationStore store)
+    public static HandCalibrationStore.Saved? LoadUsable(HandCalibrationStore store, System.Drawing.Size camera)
     {
         ArgumentNullException.ThrowIfNull(store);
         var saved = store.Load();
 
-        // a bad calibration can even swap the axes (user, E3 test 2026-11-01): never use it
-        return saved is not null && saved.RmsError <= MaxError && saved.Calibration.CoversScreenInsideCamera(EyeWidth, EyeHeight, CameraEdgeMargin)
+        // a bad calibration can even swap the axes (user, E3 test 2026-11-01): never use it; one made for another camera neither
+        return saved is not null && saved.RmsError <= MaxError
+            && saved.CameraWidth == camera.Width && saved.CameraHeight == camera.Height
+            && saved.Calibration.CoversScreenInsideCamera(camera.Width, camera.Height, CameraEdgeMargin)
             ? saved
             : null;
     }
@@ -92,7 +91,7 @@ public sealed class HandCalibrationRun(HandTargetWindow? window, HandCalibration
             return new HandCalibrationOutcome(false, fit, rms, $"Calibration rejected ({why}); starting again.");
         }
 
-        store.Save(new HandCalibrationStore.Saved(fit, rms, DateTimeOffset.Now, points.Count));
+        store.Save(new HandCalibrationStore.Saved(fit, rms, DateTimeOffset.Now, points.Count, camera.Width, camera.Height));
         return new HandCalibrationOutcome(true, fit, rms, $"Calibration saved (error {rms:F3}{(rms > 0.05 ? " - high, consider calibrating again" : "")}).");
     }
 

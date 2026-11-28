@@ -44,16 +44,28 @@ public class HandTargetAreaTests
     }
 
     [Fact]
-    public void LoadUsable_IgnoresMissingAndPoorCalibrations()
+    public void LoadUsable_OnlyAGoodCalibrationForThisCamera()
     {
         string path = Path.Combine(Path.GetTempPath(), $"xrs-hand-cal-{Guid.NewGuid():N}.json");
         try
         {
+            var colour = HandCamera.FrameSize(HandCameraKind.Colour);
             var store = new HandCalibrationStore(path);
-            Assert.Null(HandCalibrationRun.LoadUsable(store));
-            var mapping = HandCalibration.Default(HandCalibrationRun.EyeWidth, HandCalibrationRun.EyeHeight);
-            store.Save(new HandCalibrationStore.Saved(mapping, HandCalibrationRun.MaxError + 0.01, DateTimeOffset.Now, 5));
-            Assert.Null(HandCalibrationRun.LoadUsable(store));
+            Assert.Null(HandCalibrationRun.LoadUsable(store, colour));
+
+            // screen corners map well inside the 1280×720 picture
+            var points = HandCalibrationRun.Targets.Select(t => new CalibrationPoint((float)(340 + (t.U * 600)), (float)(210 + (t.V * 300)), t.U, t.V)).ToList();
+            var fit = HandCalibration.Fit(points);
+            store.Save(new HandCalibrationStore.Saved(fit, 0.01, DateTimeOffset.Now, 5, colour.Width, colour.Height));
+            Assert.NotNull(HandCalibrationRun.LoadUsable(store, colour));
+            Assert.Null(HandCalibrationRun.LoadUsable(store, HandCamera.FrameSize(HandCameraKind.Grayscale)));
+
+            store.Save(new HandCalibrationStore.Saved(fit, HandCalibrationRun.MaxError + 0.01, DateTimeOffset.Now, 5, colour.Width, colour.Height));
+            Assert.Null(HandCalibrationRun.LoadUsable(store, colour));
+
+            // a file from before 2026-11-28 has no camera size: it was made for the grayscale feed
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"CameraWidth\": 1280,", "").Replace("\"CameraHeight\": 720", "\"X\": 0"));
+            Assert.Equal(504, store.Load()?.CameraWidth);
         }
         finally
         {

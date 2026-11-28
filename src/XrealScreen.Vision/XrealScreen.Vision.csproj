@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <!-- Hand tracking on the XREAL Eye grayscale feed (M9 E2, ADR-0016): MediaPipe hand models on ONNX Runtime. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <!-- HEVC decoding of the colour camera (Media Foundation; needs the HEVC Video Extension on Windows). -->
+    <PackageReference Include="Vortice.MediaFoundation" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="XrealScreen.Vision.Tests" />

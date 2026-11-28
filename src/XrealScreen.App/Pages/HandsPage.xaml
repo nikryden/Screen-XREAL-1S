@@ -13,7 +13,7 @@
                 IsOpen="True"
                 Severity="Informational"
                 Title="Hand control with the XREAL Eye (experimental)"
-                Message="Point with your hand to move the pointer in the glasses; pinch or hold still to click. Keep the glasses' Gesture Control OFF (it takes the camera). The camera is only on while hand control runs, and no picture leaves this PC." />
+                Message="Point with your hand to move the pointer in the glasses; pinch or hold still to click. Uses the Eye's colour camera (needs a lit room and &quot;HEVC Video Extensions&quot; from the Microsoft Store). Keep the glasses' Gesture Control OFF. The camera is only on while hand control runs, and no picture leaves this PC." />
 
             <InfoBar
                 IsClosable="False"

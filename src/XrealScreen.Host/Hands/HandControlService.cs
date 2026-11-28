@@ -46,7 +46,9 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     public HandControlStatus Status => _status with { Running = IsRunning };
 
     /// <summary>The saved calibration when it is good enough to use.</summary>
-    public HandCalibrationStore.Saved? SavedCalibration => HandCalibrationRun.LoadUsable(_store);
+    public HandCalibrationStore.Saved? SavedCalibration => HandCalibrationRun.LoadUsable(_store, HandCamera.FrameSize(_camera));
+
+    private HandCameraKind _camera = HandCameraKind.Colour;
 
     /// <summary>How clicks are made (calibration uses dwell only while it runs).</summary>
     public ClickMode Click
@@ -64,7 +66,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
 
     /// <summary>Starts hand control on <paramref name="targetArea"/> (virtual-desktop pixels).</summary>
     /// <exception cref="InvalidOperationException">The hand models are missing or it already runs.</exception>
-    public void Start(Rectangle targetArea, bool calibrate)
+    public void Start(Rectangle targetArea, bool calibrate, HandCameraKind camera = HandCameraKind.Colour)
     {
         if (IsRunning)
         {
@@ -74,6 +76,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         string models = HandModels.Find() is { } found && HandTracker.ModelsExist(found)
             ? found
             : throw new InvalidOperationException("Hand models not found (run tools\\Convert-HandModels.ps1, or set XREALSCREEN_HAND_MODELS).");
+        _camera = camera;
         var saved = SavedCalibration;
         _area = targetArea;
         _calibrationToUse = saved?.Calibration;
@@ -83,6 +86,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             TargetArea = targetArea,
             Calibration = saved?.Calibration,
             PointerOptions = new HandPointerOptions { Click = _click },
+            Camera = camera,
         });
         engine.FrameProcessed += OnFrame;
         _engine = engine;
@@ -111,14 +115,14 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             {
                 _closingWindow = false;
                 _window = HandTargetWindow.Open(_area, OnWindowClosed);
-                _calibration = new HandCalibrationRun(_window, _store);
+                _calibration = new HandCalibrationRun(_window, _store, HandCamera.FrameSize(_camera));
                 _calibration.PointTaken += n => Message?.Invoke($"Calibration point {n} of {HandCalibrationRun.Targets.Length}");
             }
         }
 
         engine.OutputEnabled = false;
         engine.Click = ClickMode.Dwell;
-        engine.Calibration = HandCalibration.Default(HandCalibrationRun.EyeWidth, HandCalibrationRun.EyeHeight);
+        engine.Calibration = DefaultMapping();
 
         // show the first dot now, not on the next frame: without a camera picture no frame comes (user, 2026-11-28)
         lock (_gate)
@@ -152,7 +156,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
         {
             Message?.Invoke($"Hand control stopped: {ex.Message}");
         }
@@ -248,9 +252,15 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             return;
         }
 
-        engine.Calibration = calibration ?? HandCalibration.Default(HandCalibrationRun.EyeWidth, HandCalibrationRun.EyeHeight);
+        engine.Calibration = calibration ?? DefaultMapping();
         engine.Click = _click;
         engine.OutputEnabled = true;
+    }
+
+    private HandCalibration DefaultMapping()
+    {
+        var size = HandCamera.FrameSize(_camera);
+        return HandCalibration.Default(size.Width, size.Height);
     }
 
     private void OnWindowClosed()

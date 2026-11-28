@@ -24,8 +24,9 @@ internal static class HandControlCommands
         var models = HandsCommands.ModelsOption();
         var log = LogOption();
         var click = ClickOption();
-        var command = new Command("control", "Hand control: the hand moves the pointer on the glasses; click by pinching or holding still (dwell); pinch-hold = drag, thumb+middle pinch moved up/down = scroll. Ctrl+Alt+J pauses.") { calibrate, seconds, models, log, click };
-        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), parse.GetValue(seconds), targets: 0, targetSize: 0, parse.GetValue(log), parse.GetValue(click), waitGo: false, ct));
+        var camera = CameraOption();
+        var command = new Command("control", "Hand control: the hand moves the pointer on the glasses; click by pinching or holding still (dwell); pinch-hold = drag, thumb+middle pinch moved up/down = scroll. Ctrl+Alt+J pauses.") { calibrate, seconds, models, log, click, camera };
+        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), parse.GetValue(seconds), targets: 0, targetSize: 0, parse.GetValue(log), parse.GetValue(click), waitGo: false, parse.GetValue(camera), ct));
         return command;
     }
 
@@ -41,10 +42,17 @@ internal static class HandControlCommands
         {
             Description = "Wait for a line on stdin before calibration and before the first target (a spoken guide sends it when its instructions end).",
         };
-        var command = new Command("targets", "E3 check: click targets on the glasses with hand control; reports hits, misses and time.") { count, size, calibrate, models, log, click, waitGo };
-        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), 0, parse.GetValue(count), parse.GetValue(size), parse.GetValue(log), parse.GetValue(click), parse.GetValue(waitGo), ct));
+        var camera = CameraOption();
+        var command = new Command("targets", "E3 check: click targets on the glasses with hand control; reports hits, misses and time.") { count, size, calibrate, models, log, click, waitGo, camera };
+        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), 0, parse.GetValue(count), parse.GetValue(size), parse.GetValue(log), parse.GetValue(click), parse.GetValue(waitGo), parse.GetValue(camera), ct));
         return command;
     }
+
+    private static Option<HandCameraKind> CameraOption() => new("--camera")
+    {
+        Description = "Colour (HEVC 1280×720, 30 fps; works on firmware 2.1.0) or Grayscale (504×378, 15 fps; silent on 2.1.0).",
+        DefaultValueFactory = _ => HandCameraKind.Colour,
+    };
 
     private static Option<ClickMode> ClickOption() => new("--click")
     {
@@ -57,7 +65,7 @@ internal static class HandControlCommands
         Description = "Write one CSV line per frame (state, pinch ratio 2D/3D, pointer; numbers only, no image).",
     };
 
-    private static async Task<int> RunAsync(string? modelsOption, bool calibrate, double seconds, int targets, int targetSize, string? logPath, ClickMode click, bool waitGo, CancellationToken ct)
+    private static async Task<int> RunAsync(string? modelsOption, bool calibrate, double seconds, int targets, int targetSize, string? logPath, ClickMode click, bool waitGo, HandCameraKind camera, CancellationToken ct)
     {
         string? models = HandsCommands.ResolveModels(modelsOption);
         if (models is null || !HandTracker.ModelsExist(models))
@@ -73,10 +81,12 @@ internal static class HandControlCommands
         Console.WriteLine(glasses is null ? $"Glasses monitor not found; using the primary monitor {area}." : $"Target area: glasses monitor {area}.");
 
         var store = new HandCalibrationStore();
-        var saved = HandCalibrationRun.LoadUsable(store);
+        var saved = HandCalibrationRun.LoadUsable(store, HandCamera.FrameSize(camera));
         if (saved is null && store.Load() is { } poor)
         {
-            Console.WriteLine($"Saved calibration ignored (error {poor.RmsError:F3}); using the default mapping.");
+            Console.WriteLine(poor.CameraWidth != HandCamera.FrameSize(camera).Width
+                ? $"Saved calibration is for the {poor.CameraWidth}×{poor.CameraHeight} camera, not this one; using the default mapping."
+                : $"Saved calibration ignored (error {poor.RmsError:F3}); using the default mapping.");
         }
 
         bool calibrateFirst = calibrate || (targets > 0 && saved is null);
@@ -94,8 +104,9 @@ internal static class HandControlCommands
         {
             ModelDirectory = models,
             TargetArea = area,
-            Calibration = session.Calibrating ? HandCalibration.Default(HandCalibrationRun.EyeWidth, HandCalibrationRun.EyeHeight) : saved?.Calibration,
+            Calibration = session.Calibrating ? HandCalibration.Default(HandCamera.FrameSize(camera).Width, HandCamera.FrameSize(camera).Height) : saved?.Calibration,
             PointerOptions = new HandPointerOptions { Click = click },
+            Camera = camera,
         })
         {
             OutputEnabled = !session.Calibrating,
@@ -105,7 +116,7 @@ internal static class HandControlCommands
         };
         using var window = session.Calibrating || targets > 0 ? HandTargetWindow.Open(area, cts.Cancel) : null;
         session.Window = window;
-        var calibration = new HandCalibrationRun(window, store);
+        var calibration = new HandCalibrationRun(window, store, HandCamera.FrameSize(camera));
         calibration.PointTaken += n => Console.WriteLine($"  calibration point {n} of {HandCalibrationRun.Targets.Length}");
         session.Calibration = calibration;
 
