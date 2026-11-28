@@ -152,6 +152,52 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
     private void Info(string message) => Log?.Invoke(this, message);
 
+    /// <summary>
+    /// HMONITOR of a CCD monitor: by GDI device name, else by its centre point. The top-left point can belong
+    /// to a neighbour while a new virtual monitor still shares its origin.
+    /// </summary>
+    private static IntPtr MonitorHandle(DisplayMonitor monitor)
+    {
+        IntPtr byName = MonitorCapture.MonitorForDevice(monitor.GdiDeviceName);
+        return byName != IntPtr.Zero
+            ? byName
+            : MonitorCapture.MonitorAt(monitor.X + (monitor.Resolution.Width / 2), monitor.Y + (monitor.Resolution.Height / 2));
+    }
+
+    /// <summary>
+    /// Starts capture of a virtual monitor. A brand-new indirect monitor can be in the topology before
+    /// Windows.Graphics.Capture accepts its HMONITOR (E_INVALIDARG), so this retries for about two seconds.
+    /// Idea from the fork nielsver/XrealScreen (commit 5be8426).
+    /// </summary>
+    private async Task<MonitorCapture> OpenCaptureAsync(GraphicsDevice gd, DisplayMonitor monitor, CancellationToken ct)
+    {
+        const int attempts = 5;
+        for (int attempt = 1; ; attempt++)
+        {
+            IntPtr hmon = MonitorHandle(monitor);
+            try
+            {
+                if (hmon != IntPtr.Zero)
+                {
+                    return new MonitorCapture(gd.Device, hmon);
+                }
+
+                if (attempt == attempts)
+                {
+                    throw new InvalidOperationException($"{monitor.GdiDeviceName} has no HMONITOR; capture not possible.");
+                }
+
+                Info($"capture {monitor.GdiDeviceName}: no HMONITOR yet (attempt {attempt})");
+            }
+            catch (ArgumentException ex) when (attempt < attempts)
+            {
+                Info($"capture {monitor.GdiDeviceName} not ready (attempt {attempt}): {ex.Message}");
+            }
+
+            await Task.Delay(400, ct).ConfigureAwait(false);
+        }
+    }
+
     private Task RunAsync(WorkspaceOptions o, CancellationToken stop) =>
         o.Kind == WorkspaceKind.GlassesAnchor ? RunAnchorAsync(o, stop) : RunTrackingAsync(o, stop);
 
@@ -199,7 +245,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             glasses = GlassesDisplayLocator.FindGlasses(monitors) ?? glasses;
             Info($"glasses: {glasses.Resolution} @ {glasses.RefreshHz} Hz — held still by the glasses (Anchor mode)");
 
-            using var gd = GraphicsDevice.CreateForMonitor(MonitorCapture.MonitorAt(glasses.X, glasses.Y));
+            using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f) };
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
             for (int i = 0; i < virtuals.Count; i++)
@@ -212,7 +258,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 }
 
                 var surface = scene.AddFlatScreen(rects[i], glasses.Resolution.Width, glasses.Resolution.Height, m.Resolution.Width, m.Resolution.Height);
-                var capture = new MonitorCapture(gd.Device, MonitorCapture.MonitorAt(m.X, m.Y));
+                var capture = await OpenCaptureAsync(gd, m, stop).ConfigureAwait(false);
                 capture.FrameArrived += f =>
                 {
                     surface.Update(f.Texture, f.Width, f.Height);
@@ -355,7 +401,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             Info($"glasses: {glasses.Resolution} @ {glasses.RefreshHz} Hz (vblank {measuredHz:F1} Hz)");
 
             // GPU, scene, capture.
-            using var gd = GraphicsDevice.CreateForMonitor(MonitorCapture.MonitorAt(glasses.X, glasses.Y));
+            using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             Info($"GPU: {gd.AdapterName}");
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0.02f, 0.02f, 0.03f, 1f) };
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
@@ -369,7 +415,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 }
 
                 var surface = scene.AddScreen(placements[i], m.Resolution.Width, m.Resolution.Height);
-                var capture = new MonitorCapture(gd.Device, MonitorCapture.MonitorAt(m.X, m.Y));
+                var capture = await OpenCaptureAsync(gd, m, stop).ConfigureAwait(false);
                 capture.FrameArrived += f =>
                 {
                     surface.Update(f.Texture, f.Width, f.Height);

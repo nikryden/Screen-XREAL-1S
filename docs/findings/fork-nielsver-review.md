@@ -9,7 +9,7 @@ Porting rule: write it in our code (no second implementation of what we have), c
 |------|---------------|-------------|
 | Control-port SET (brightness, dimmer, display input, scene) | `OneControlWire.cs`, `OneControlClient.cs` | **Done 2026-11-28** in our `ControlWire`/`XrealControlClient` with an allow list; [verified-hw] 1S |
 | XREAL One EDID `MRG4101` (0x4101), 3840×1080 | `Core/Devices/GlassesCatalog.cs` (one line) | **Done 2026-11-28** in our `GlassesCatalog` — fork: [from-source:MIT] seen on a One 2026-10-16, not verified here (no One) |
-| Capture HMONITOR by GDI device name + retry (WGC `E_INVALIDARG` on a brand-new indirect monitor; top-left point can hit the neighbour) | `Render/Capture/CaptureInterop.MonitorForDevice`, `WorkspaceEngine` (commit `5be8426`) | open — ours: `WorkspaceEngine.cs` uses `MonitorAt(m.X, m.Y)` |
+| Capture HMONITOR by GDI device name + retry (WGC `E_INVALIDARG` on a brand-new indirect monitor; top-left point can hit the neighbour) | `Render/Capture/CaptureInterop.MonitorForDevice`, `WorkspaceEngine` (commit `5be8426`) | **Done 2026-11-28** in our `CaptureInterop.MonitorForDevice` + `WorkspaceEngine.OpenCaptureAsync` (name, else centre point; 5 tries, 0.4 s apart) without the fork's gradient frame; not yet run on the glasses |
 | Windows on virtual screens go back to the desk on stop; off-screen rescue | `Host/DeskWindows.cs`, `Display/WindowMover.RescueOffScreen`, `WorkspaceRecovery` (`ab69c61`) | open |
 | `IGlassesScene` seam in the presenter | `Render/Scene/IGlassesScene.cs` | only if a second scene is built |
 
