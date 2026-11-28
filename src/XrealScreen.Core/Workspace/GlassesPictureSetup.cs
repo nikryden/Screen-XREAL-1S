@@ -59,6 +59,18 @@ public static class GlassesPictureSetup
         return new(best, PictureSetupProblem.None);
     }
 
+    /// <summary>
+    /// The glasses' native (largest) resolution, which tells the OSD UltraWide setting even when Windows runs
+    /// them at a smaller mode (for example 2048×1080 while 32:9 is on, [verified-hw] 2026-11-28). Null without modes.
+    /// </summary>
+    public static Resolution? NativeResolution(IReadOnlyList<DisplayMode> modes)
+    {
+        ArgumentNullException.ThrowIfNull(modes);
+        var usable = modes.Where(m => m.BitsPerPixel == 32).ToList();
+        var pool = usable.Count > 0 ? usable : modes;
+        return pool.Count == 0 ? null : pool.MaxBy(Area).Resolution;
+    }
+
     /// <summary>True when the monitor already runs <paramref name="mode"/> (refresh within 1 Hz).</summary>
     public static bool IsCurrent(DisplayMonitor glasses, DisplayMode mode)
     {

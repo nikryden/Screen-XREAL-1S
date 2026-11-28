@@ -260,7 +260,8 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         {
             var glasses = GlassesDisplayLocator.FindGlasses(topology.GetActiveMonitors())
                 ?? throw new InvalidOperationException("Glasses monitor not found. Connect the glasses and use an extended display.");
-            if (!AnchorSplit.IsUltrawideSignal(glasses.Resolution))
+            var nativeMode = GlassesPictureSetup.Choose(glassesAnchor: true, topology.GetSupportedModes(glasses.GdiDeviceName)).Mode;
+            if (nativeMode is null && !AnchorSplit.IsUltrawideSignal(glasses.Resolution))
             {
                 throw new InvalidOperationException(
                     $"The glasses send {glasses.Resolution}. In the glasses menu set Spatial Screen → UltraWide Mode to 32:9, 21:9 or 16:18, and single-click X for Anchor mode.");
@@ -272,6 +273,21 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             changedDesktop = true;
+
+            // Windows may run the glasses at a smaller mode (e.g. 2048×1080 in 32:9); the split needs the native one.
+            if (nativeMode is { } native && !GlassesPictureSetup.IsCurrent(glasses, native))
+            {
+                Info(topology.TrySetMode(glasses.GdiDeviceName, native)
+                    ? $"glasses: {glasses.Resolution} → {native.Resolution} @ {native.RefreshHz} Hz (native UltraWide mode; restored on stop)"
+                    : $"glasses: Windows rejected {native.Resolution} @ {native.RefreshHz} Hz; staying at {glasses.Resolution}");
+                await Task.Delay(1500, stop).ConfigureAwait(false);
+                glasses = GlassesDisplayLocator.FindGlasses(topology.GetActiveMonitors()) ?? glasses;
+            }
+
+            if (!AnchorSplit.IsUltrawideSignal(glasses.Resolution))
+            {
+                throw new InvalidOperationException($"The glasses run at {glasses.Resolution}, not an UltraWide mode; set it in Windows display settings or the glasses menu.");
+            }
             var rects = AnchorSplit.Split(glasses.Resolution, o.ScreenCount, o.AnchorGapPixels, o.AnchorAspect);
             foreach (var rect in rects)
             {

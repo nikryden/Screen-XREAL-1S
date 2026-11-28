@@ -97,7 +97,7 @@ public static class GlassesLink
         }
         else
         {
-            items.Add(new("Picture", GlassesCheckState.Ok, Describe(glasses)));
+            items.Add(new("Picture", GlassesCheckState.Ok, Describe(glasses, GlassesSignal.NativeResolution(topology, glasses))));
             items.Add(await PictureModeAsync(topology, glasses, glassesAnchor, sendSetup, cancellationToken).ConfigureAwait(false));
         }
 
@@ -254,10 +254,10 @@ public static class GlassesLink
         }
     }
 
-    private static string Describe(DisplayMonitor glasses)
+    private static string Describe(DisplayMonitor glasses, Resolution native)
     {
         string name = string.IsNullOrWhiteSpace(glasses.FriendlyName) ? GlassesDisplayLocator.Identify(glasses)?.ToString() ?? "Glasses" : glasses.FriendlyName;
-        string ultra = AnchorSplit.IsUltrawideSignal(glasses.Resolution) ? "UltraWide" : "UltraWide Off";
+        string ultra = AnchorSplit.IsUltrawideSignal(native) ? glasses.Resolution == native ? "UltraWide" : $"UltraWide ({native} native)" : "UltraWide Off";
         return $"{name} ({glasses.EdidId}) on {glasses.GdiDeviceName}, {glasses.Resolution} @ {Hz(glasses)} Hz, {ultra}";
     }
 
