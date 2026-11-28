@@ -103,6 +103,11 @@ public sealed class WorkspaceEngine : IAsyncDisposable
     /// <summary>GDI names of the running session's virtual screens in screen order (empty for one not attached); empty when none run.</summary>
     public IReadOnlyList<string> VirtualScreenNames => _screenNames;
 
+    private volatile bool _screensMoveWithHead;
+
+    /// <summary>True while an App head tracking session runs (the screens move in the glasses picture as the head turns).</summary>
+    public bool ScreensMoveWithHead => _screenNames.Length > 0 && _screensMoveWithHead;
+
     /// <summary>Ctrl+Alt+1…6: moves the active window onto virtual screen <paramref name="number"/> (1 = first).</summary>
     /// <returns>The moved window's title, or null when nothing was moved (no such screen, no movable window, elevated app).</returns>
     public string? MoveActiveWindowToScreen(int number)
@@ -304,6 +309,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
             _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
+            _screensMoveWithHead = false;
 
             var monitors = topology.GetActiveMonitors();
             glasses = GlassesDisplayLocator.FindGlasses(monitors) ?? glasses;
@@ -430,6 +436,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
             _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
+            _screensMoveWithHead = true;
 
             // Other monitors to the glasses refresh (DWM clock, ADR-0009).
             if (o.SyncDesktopRefresh)

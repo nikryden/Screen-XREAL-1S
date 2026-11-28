@@ -16,7 +16,7 @@ Porting rule: write it in our code (no second implementation of what we have), c
 ## New features (optional, decide per item)
 - ~~Connect check + Send setup~~ — **done 2026-11-28** as our `Host.GlassesLink` + `Core.Workspace.GlassesPictureSetup` on `XrealControlClient`; head tracking asks for UltraWide Off at 120 Hz, glasses anchor for the native mode of the glasses' current UltraWide setting (3840×1080 in 32:9), not the fork's 3840×1080 for both.
 - ~~Send active window to screen 1–6 (Ctrl+Alt+1…6), cursor to main screen (Ctrl+Alt+0)~~ — **done 2026-11-28** (C4; our Ctrl+Alt+0 goes to the middle virtual screen instead, user's choice) as our `Host.ScreenKeys` + app `ScreenKeyHook`: a low-level keyboard hook that only counts the left Alt, so AltGr characters (@ £ $ € } in Swedish) still type; no tray items or desk-actions panel (the tray would be the active window).
-- Hands page + Ctrl+Alt+J + tray item (= our M9 E3 app part): `App/Pages/HandsPage.xaml`, `ViewModels/HandsViewModel.cs` (`f539140`). Adapt, do not copy.
+- ~~Hands page + Ctrl+Alt+J + tray item (= our M9 E3 app part)~~ — **done 2026-11-28** as our own `HandsViewModel` + `Host.Hands.HandControlService` (the fork's files were not read).
 - App opened from a virtual screen opens there (`App/AppOpenHook.cs`, global WinEvent hook): opt-in only.
 - Glasses-anchor grid of 4–6 screens, width/height/margin sliders, frame styles (`Core/Workspace/AnchorSplit.cs`).
 - Clear HUD mode (flight marks, glance actions): own mode, needs an ADR.

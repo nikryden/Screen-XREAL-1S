@@ -5,18 +5,14 @@ using System.Windows.Forms;
 using XrealScreen.Device.XrealOne;
 using XrealScreen.Vision.Hands;
 
+using XrealScreen.Host.Hands;
+
 namespace XrealScreen.Cli;
 
 /// <summary>`xrs hands live --window`: camera image (2× size) with the tracked hand skeleton, on its own UI thread.</summary>
 internal sealed class HandPreviewWindow : IDisposable
 {
     private const int Zoom = 2;
-
-    internal static readonly (int A, int B)[] Bones =
-    [
-        (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11), (11, 12),
-        (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
-    ];
 
     private readonly Form _form;
     private readonly PictureBox _picture;
@@ -102,7 +98,7 @@ internal sealed class HandPreviewWindow : IDisposable
             if (hand is not null)
             {
                 using var bone = new Pen(Color.FromArgb(0, 200, 255), 2);
-                foreach (var (a, b) in Bones)
+                foreach (var (a, b) in HandTargetWindow.Bones)
                 {
                     g.DrawLine(bone, hand.Landmarks[a].X * Zoom, hand.Landmarks[a].Y * Zoom, hand.Landmarks[b].X * Zoom, hand.Landmarks[b].Y * Zoom);
                 }

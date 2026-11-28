@@ -16,6 +16,9 @@ public enum TrayCommand
 
     /// <summary>Ctrl+Alt+P: screenshot of what the glasses show.</summary>
     Screenshot = 7,
+
+    /// <summary>Ctrl+Alt+J: hand control on when off, off when on.</summary>
+    ToggleHands = 8,
 }
 
 /// <summary>
@@ -28,6 +31,7 @@ public sealed unsafe partial class TrayIcon : IDisposable
     private const uint WM_APP_TRAY = 0x8000 + 1; // WM_APP + 1
     private const int HotkeyToggle = 1;
     private const int HotkeyScreenshot = 2;
+    private const int HotkeyHands = 3;
     private static TrayIcon? s_current;
 
     private readonly uint _taskbarCreated;
@@ -55,6 +59,7 @@ public sealed unsafe partial class TrayIcon : IDisposable
         _icon = LoadImage(IntPtr.Zero, iconPath, 1 /* IMAGE_ICON */, 0, 0, 0x10 | 0x40 /* LR_LOADFROMFILE | LR_DEFAULTSIZE */);
         HotkeyAvailable = RegisterHotKey(_hwnd, HotkeyToggle, 0x0002 | 0x0001 | 0x4000 /* CTRL | ALT | NOREPEAT */, 0x57 /* W */);
         ScreenshotHotkeyAvailable = RegisterHotKey(_hwnd, HotkeyScreenshot, 0x0002 | 0x0001 | 0x4000, 0x50 /* P */);
+        HandsHotkeyAvailable = RegisterHotKey(_hwnd, HotkeyHands, 0x0002 | 0x0001 | 0x4000, 0x4A /* J */);
         Tooltip = tooltip;
         Add();
     }
@@ -67,6 +72,12 @@ public sealed unsafe partial class TrayIcon : IDisposable
 
     /// <summary>False when Ctrl+Alt+P is already taken by another program.</summary>
     public bool ScreenshotHotkeyAvailable { get; }
+
+    /// <summary>False when Ctrl+Alt+J is already taken by another program.</summary>
+    public bool HandsHotkeyAvailable { get; }
+
+    /// <summary>Hand control runs (check mark on the menu item).</summary>
+    public bool HandsRunning { get; set; }
 
     /// <summary>Workspace state for the menu (Start vs Stop enabled).</summary>
     public bool WorkspaceRunning { get; set; }
@@ -125,13 +136,14 @@ public sealed unsafe partial class TrayIcon : IDisposable
     private void ShowMenu()
     {
         IntPtr menu = CreatePopupMenu();
-        const uint MF_STRING = 0x0, MF_GRAYED = 0x1, MF_SEPARATOR = 0x800, MF_DEFAULT = 0x1000;
+        const uint MF_STRING = 0x0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_SEPARATOR = 0x800, MF_DEFAULT = 0x1000;
         AppendMenu(menu, MF_STRING | MF_DEFAULT, (IntPtr)TrayCommand.Open, "Open XrealScreen");
         AppendMenu(menu, MF_SEPARATOR, IntPtr.Zero, null);
         AppendMenu(menu, WorkspaceRunning ? MF_GRAYED : MF_STRING, (IntPtr)TrayCommand.StartWorkspace, "Start workspace\tCtrl+Alt+W");
         AppendMenu(menu, WorkspaceRunning ? MF_STRING : MF_GRAYED, (IntPtr)TrayCommand.StopWorkspace, "Stop workspace\tCtrl+Alt+W");
         AppendMenu(menu, WorkspaceRunning ? MF_STRING : MF_GRAYED, (IntPtr)TrayCommand.Recenter, "Recenter");
         AppendMenu(menu, WorkspaceRunning ? MF_STRING : MF_GRAYED, (IntPtr)TrayCommand.Screenshot, "Screenshot of the glasses\tCtrl+Alt+P");
+        AppendMenu(menu, HandsRunning ? MF_STRING | MF_CHECKED : MF_STRING, (IntPtr)TrayCommand.ToggleHands, "Hand control\tCtrl+Alt+J");
         AppendMenu(menu, MF_SEPARATOR, IntPtr.Zero, null);
         AppendMenu(menu, MF_STRING, (IntPtr)TrayCommand.Exit, "Exit");
 
@@ -174,6 +186,12 @@ public sealed unsafe partial class TrayIcon : IDisposable
                 return 0;
             }
 
+            if (msg == 0x0312 /* WM_HOTKEY */ && wParam == HotkeyHands)
+            {
+                self.CommandInvoked?.Invoke(TrayCommand.ToggleHands);
+                return 0;
+            }
+
             if (msg == 0x0312 /* WM_HOTKEY */ && wParam == HotkeyScreenshot)
             {
                 self.CommandInvoked?.Invoke(TrayCommand.Screenshot);
@@ -203,6 +221,7 @@ public sealed unsafe partial class TrayIcon : IDisposable
         {
             UnregisterHotKey(_hwnd, HotkeyToggle);
             UnregisterHotKey(_hwnd, HotkeyScreenshot);
+            UnregisterHotKey(_hwnd, HotkeyHands);
             DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }

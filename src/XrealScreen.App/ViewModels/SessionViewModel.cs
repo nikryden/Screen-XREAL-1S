@@ -257,6 +257,10 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
     /// <summary>Virtual screens of the running workspace (0 when stopped).</summary>
     public int VirtualScreenCount => _engine.VirtualScreenNames.Count;
 
+    /// <summary>Where hand control points (Hands page): see <see cref="XrealScreen.Host.Hands.HandTargetArea"/>.</summary>
+    public System.Drawing.Rectangle? HandTargetArea(out string reason) =>
+        XrealScreen.Host.Hands.HandTargetArea.Resolve(new XrealScreen.Display.CcdDisplayTopology().GetActiveMonitors(), _engine.VirtualScreenNames, _engine.ScreensMoveWithHead, out reason);
+
     /// <summary>Ctrl+Alt+1…6: active window to that virtual screen; Ctrl+Alt+0: cursor to the middle virtual screen. UI thread.</summary>
     public void OnScreenKey(int number)
     {

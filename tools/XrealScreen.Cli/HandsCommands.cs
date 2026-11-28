@@ -25,27 +25,7 @@ internal static class HandsCommands
         Description = "Folder with palm.onnx + landmarks.onnx (default: XREALSCREEN_HAND_MODELS or artifacts\\models\\hands).",
     };
 
-    internal static string? ResolveModels(string? option)
-    {
-        foreach (var candidate in new[] { option, Environment.GetEnvironmentVariable("XREALSCREEN_HAND_MODELS") })
-        {
-            if (!string.IsNullOrEmpty(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            string path = Path.Combine(dir.FullName, "artifacts", "models", "hands");
-            if (HandTracker.ModelsExist(path))
-            {
-                return path;
-            }
-        }
-
-        return null;
-    }
+    internal static string? ResolveModels(string? option) => XrealScreen.Host.Hands.HandModels.Find(option);
 
     private static Option<int> ThreadsOption() => new("--threads") { Description = "CPU threads per model run.", DefaultValueFactory = _ => 2 };
 
