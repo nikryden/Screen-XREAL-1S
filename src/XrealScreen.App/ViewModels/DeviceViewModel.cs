@@ -107,6 +107,66 @@ public sealed partial class DeviceViewModel : ObservableObject
         GlassesHint = "XREAL's updater (xreal.com/ota) shows the full firmware, including a leading 15.x part the glasses do not report here.";
     }
 
+    /// <summary>Brightness 0–9 last set from this page. The glasses do not report their level, so this starts in the middle.</summary>
+    [ObservableProperty]
+    public partial double Brightness { get; set; } = 5;
+
+    [ObservableProperty]
+    public partial string ControlHint { get; set; } = "The glasses do not report their current brightness or dimmer. Moving the slider or choosing a dimmer level sets it.";
+
+    private int? _pendingBrightness;
+    private bool _sendingBrightness;
+
+    partial void OnBrightnessChanged(double value)
+    {
+        _pendingBrightness = (int)Math.Round(value);
+        if (!_sendingBrightness)
+        {
+            _ = SendBrightnessAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>A slider drag produces many values: only the latest is sent, one request at a time.</summary>
+    private async Task SendBrightnessAsync(CancellationToken cancellationToken)
+    {
+        _sendingBrightness = true;
+        try
+        {
+            while (_pendingBrightness is int level)
+            {
+                _pendingBrightness = null;
+                await SendSettingAsync(ControlSetting.Brightness, level, cancellationToken).ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            _sendingBrightness = false;
+        }
+    }
+
+    /// <summary>Dimmer level from the button: "0" clear, "1" middle, "2" dark.</summary>
+    [RelayCommand]
+    private Task SetDimmerAsync(string level, CancellationToken cancellationToken) =>
+        SendSettingAsync(ControlSetting.Dimmer, int.Parse(level, System.Globalization.CultureInfo.InvariantCulture), cancellationToken);
+
+    private async Task SendSettingAsync(ControlSetting setting, int value, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Run(async () =>
+            {
+                var timeout = TimeSpan.FromSeconds(3);
+                await using var control = await XrealControlClient.ConnectAsync(OneEndpoints.Default, timeout, cancellationToken).ConfigureAwait(false);
+                await control.SetAsync(setting, value, timeout, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(true);
+            ControlHint = $"Set {setting.Name} to {value}.";
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or TimeoutException or InvalidDataException)
+        {
+            ControlHint = $"Could not set {setting.Name}: {ex.Message}";
+        }
+    }
+
     private static string Describe(CameraCalibration? camera) =>
         camera is null ? "none" : $"{camera.Width} × {camera.Height}, field of view {camera.HorizontalFovDegrees:F0}° × {camera.VerticalFovDegrees:F0}°";
 }

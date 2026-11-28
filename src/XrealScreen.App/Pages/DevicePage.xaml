@@ -48,6 +48,33 @@
                     <Button Command="{x:Bind Device.ReadGlassesInfoCommand}" Content="Read glasses info" />
                 </StackPanel>
             </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Brightness and dimmer" />
+                    <Slider
+                        Width="320"
+                        HorizontalAlignment="Left"
+                        Header="Brightness"
+                        Maximum="9"
+                        Minimum="0"
+                        SnapsTo="StepValues"
+                        StepFrequency="1"
+                        TickFrequency="1"
+                        TickPlacement="BottomRight"
+                        Value="{x:Bind Device.Brightness, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Width="64" VerticalAlignment="Center" Text="Dimmer" />
+                        <Button Command="{x:Bind Device.SetDimmerCommand}" CommandParameter="0" Content="Clear" />
+                        <Button Command="{x:Bind Device.SetDimmerCommand}" CommandParameter="1" Content="Middle" />
+                        <Button Command="{x:Bind Device.SetDimmerCommand}" CommandParameter="2" Content="Dark" />
+                    </StackPanel>
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind Device.ControlHint, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

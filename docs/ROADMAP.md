@@ -77,6 +77,7 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | E3 hand control in xrs (engine, calibration, dwell, precision zone, 8 spoken target tests) | 2026-11-01 | 147 | 827,618 | 43,938,484 | 153,084 |
 | Fork review (nielsver/XrealScreen): ideas, improvements vs downgrades, plan | 2026-11-28 | 26 | 103,984 | 2,542,170 | 16,626 |
 | Control-port set commands (client, allow list, tests, `xrs device set`, docs); budget ≤ 35k new input / ≤ 25k output | 2026-11-28 | 14 | 27,322 | 2,159,683 | 16,023 |
+| Control-port set verified on the 1S + Device page card for brightness and dimmer (until the commit); budget ≤ 30k / ≤ 20k | 2026-11-28 | 8 | 14,624 | 1,417,478 | 10,260 |
 
 **E0 Camera feed foundation**
 Built (2026-10-29, `feature/eye-camera-e0`): `EyeFrameFramer`, pooled `EyeFrame`, `XrealEyeCameraSource` (reconnect is left to the caller, like `XrealOneImuSource`) and `.xrcam` (`XrcamWriter`/`XrcamReader`) in `Device.XrealOne`; `xrs camera snapshot | record | live`; tests on synthetic frames (no real room images in the repo); **glasses info**: `ControlWire` + `XrealControlClient` (port 52999, read-only GETs) + `GlassesInfo`/`GlassesCalibration` → `xrs device info` and a **Glasses** card on the app's Device page (software + DSP version, serial number, cameras with field of view, calibration date) — **no update check**.
