@@ -39,7 +39,8 @@
 ## Next steps
 **START HERE (fresh session, 2026-11-28 handoff).** PRs for control port + connect check are merged. Branch `feature/fork-small-ports` (step C, all four fork ports) is pushed, PR not opened yet (https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/fork-small-ports): C1 One EDID, C2 capture by device name + retry, C3 windows back to the desk, C4 screen hotkeys — all built and unit-tested, **not yet run on the glasses**.
 - A. **User (re-test after the fixes, app rebuilt with XrealScreen exited):** Ctrl+Alt+2 on a **maximized** window → it lands maximized on screen 2; Ctrl+Alt+0 from the desk → cursor in the middle virtual screen; a few workspace starts in a row without "The parameter is incorrect". Then open + merge the PR.
-- Next: the optional list in `docs/findings/fork-nielsver-review.md`. Possible fix found in C4: the presenter's Ctrl+Alt+Plus (`RegisterHotKey`) probably swallows AltGr++ (`\` in Swedish) during App head tracking [hypothesis] — same left-Alt hook would fix it.
+- Next: the optional list in `docs/findings/fork-nielsver-review.md`.
+- **Presenter hotkeys AltGr-safe (2026-11-28, same branch):** Ctrl+Alt+R / Q / Plus / Minus now go through a left-Alt-only keyboard hook on the presenter's window thread (`Render.Presenter.PresenterKeys`), so AltGr++ (`\` in Swedish) and AltGr+Q (`@` in German) type again; `RegisterHotKey` only as a fallback and for the numpad keys. User check during App head tracking: AltGr++ types `\` in a text box, Ctrl+Alt+Plus/Minus still change the distance, Ctrl+Alt+R recenters, Ctrl+Alt+Q stops.
 - **Token rules (user, 2026-11-28):** give a budget per step (new input / output) before starting, measure with `tools/Get-ClaudeTokenUsage.ps1 -Since <UTC start> -Session <id>` after each step, stop and ask if a step goes > 50 % over, add a row to the ROADMAP token log. Read the fork only for the file named in the step; build only the projects touched (App only when the app is not running); one-line replies per step.
 
 Older steps:
@@ -94,5 +95,6 @@ Older steps:
 | 2026-11-28 | Claude | Step B user test: Device page Check connection (both workspace types) and Send setup verified on the 1S with software 2.1.0. |
 | 2026-11-28 | Claude | Instrument look: Field map clips screens to the ±90° field (cut side drawn open), head line stays at the edge; `images/look-instrument.png` retaken. |
 | 2026-11-28 | Claude | Fork port C4: Ctrl+Alt+1…6 active window to a virtual screen, Ctrl+Alt+0 cursor to the desk (AltGr-safe keyboard hook); tests 288/288. |
+| 2026-11-28 | Claude | Presenter hotkeys Ctrl+Alt+R/Q/Plus/Minus on a left-Alt-only hook (AltGr characters type again); 7 tests. |
 | 2026-11-28 | Claude | Step A user test of C1–C4 passed; fixes: maximized window move, Ctrl+Alt+0 → middle virtual screen, longer capture retry. |
 | 2026-11-28 | Claude | Fix: UltraWide judged by the glasses' native mode, not the current Windows mode (2048×1080 in 32:9 read as Off); anchor start switches to the native mode. |
