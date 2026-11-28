@@ -36,16 +36,16 @@ public sealed class ControlSetting
         Max = max;
     }
 
-    /// <summary>Display brightness 0–9. [from-source:MIT]</summary>
+    /// <summary>Display brightness 0–9. [verified-hw] 1S 2026-11-28.</summary>
     public static ControlSetting Brightness { get; } = new(0x271C, "brightness", 0, 9);
 
-    /// <summary>Electrochromic dimmer: 0 clear, 1 middle, 2 dark. [from-source:MIT]</summary>
+    /// <summary>Electrochromic dimmer: 0 clear, 1 middle, 2 dark. [verified-hw] 1S 2026-11-28.</summary>
     public static ControlSetting Dimmer { get; } = new(0x2727, "dimmer", 0, 2);
 
-    /// <summary>Display input mode; only 0 (one picture, not side-by-side stereo) is allowed. [from-source:MIT]</summary>
+    /// <summary>Display input mode; only 0 (one picture, not side-by-side stereo) is allowed. [verified-hw] 1S 2026-11-28: accepted.</summary>
     public static ControlSetting DisplayInputMode { get; } = new(0x2822, "display-input", 0, 0);
 
-    /// <summary>Scene mode; only 0 (glasses buttons stay enabled) is allowed. [from-source:MIT]</summary>
+    /// <summary>Scene mode; only 0 (glasses buttons stay enabled) is allowed. [verified-hw] 1S 2026-11-28: accepted.</summary>
     public static ControlSetting SceneMode { get; } = new(0x2829, "scene", 0, 0);
 
     public static IReadOnlyList<ControlSetting> All { get; } = [Brightness, Dimmer, DisplayInputMode, SceneMode];
