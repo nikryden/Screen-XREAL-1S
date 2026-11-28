@@ -72,6 +72,7 @@ XREAL's updater (https://www.xreal.com/ota/) shows the full firmware as `15.1.03
 - wheaney/XRLinuxDriver — GPL-3.0, facts only.
 - MSmithDev/AirAPI_Windows — GPL-3.0, Air HID; facts only.
 - ar-drivers-rs — MIT, Air HID; reference for later Air support.
+- dripster82/ar_workspace_manager_for_xreal (macOS) — PolyForm Noncommercial (not compatible with our MIT code: facts only); vendors thejackimonster's xrealAir SDK (MIT). Read 2026-11-28 for a UltraWide command: **none found for the One series**. It has no control-port (52999) client and says in its own code that the One series' onboard mode (Anchor/Wide/Follow) cannot be read from the host, so it guesses from the 3840×1080 resolution, as we do. The only display-mode command is the **Air** MCU over HID (read 0x07 / write 0x08; values 1920×1080 at 60/72/90/120 Hz and 3840×1080 SBS 3D at 60/72/90 Hz) [from-source:MIT]. On Air that is SBS 3D, not the 1S's UltraWide; whether the 1S's unexplored vendor HID `MI_00` speaks the same MCU protocol is [hypothesis] and would need a user-approved probe (unknown commands can hang the glasses, see 0x2711).
 
 ## M1 verification checklist
 - [x] NCM adapter present with 1S; PC gets `169.254.2.10`
