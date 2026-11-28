@@ -90,3 +90,4 @@ Older steps:
 | 2026-11-28 | Claude | Fork nielsver/XrealScreen reviewed for ideas; control-port set commands (brightness, dimmer, one picture, buttons) in our client with an allow list, tests, `xrs device set`; verified on the 1S; Device page card for brightness and dimmer; handoff + fork review finding. |
 | 2026-11-28 | Claude | Step B: connect check + Send setup (`GlassesLink`, `GlassesPictureSetup`) on our control client, `xrs device check` / `setup`, Device page checklist; verified with xrs on the 1S. |
 | 2026-11-28 | Claude | Step B user test: Device page Check connection (both workspace types) and Send setup verified on the 1S with software 2.1.0. |
+| 2026-11-28 | Claude | Instrument look: Field map clips screens to the ±90° field (cut side drawn open), head line stays at the edge; `images/look-instrument.png` retaken. |
