@@ -152,6 +152,15 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
     private void Info(string message) => Log?.Invoke(this, message);
 
+    private void RescueStrays(CcdDisplayTopology topology)
+    {
+        int rescued = DeskWindows.RescueStrays(topology.GetActiveMonitors());
+        if (rescued > 0)
+        {
+            Info($"brought {rescued} off-screen window(s) back to the desk monitor");
+        }
+    }
+
     /// <summary>
     /// HMONITOR of a CCD monitor: by GDI device name, else by its centre point. The top-left point can belong
     /// to a neighbour while a new virtual monitor still shares its origin.
@@ -212,6 +221,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         var store = new LayoutSnapshotStore();
         using var provider = new VirtualDisplayRsProvider(topology);
         var captures = new List<MonitorCapture>();
+        var virtuals = new List<VirtualDisplay>();
         long capturedFrames = 0;
         bool changedDesktop = false;
         try
@@ -231,7 +241,6 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             changedDesktop = true;
             var rects = AnchorSplit.Split(glasses.Resolution, o.ScreenCount, o.AnchorGapPixels, o.AnchorAspect);
-            var virtuals = new List<VirtualDisplay>();
             foreach (var rect in rects)
             {
                 var vd = await provider.AddAsync(new Resolution(rect.Width, rect.Height), 60, stop).ConfigureAwait(false);
@@ -310,7 +319,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             if (changedDesktop)
             {
-                await RestoreDesktopAsync(provider, topology, store, []).ConfigureAwait(false);
+                await RestoreDesktopAsync(provider, topology, store, virtuals, []).ConfigureAwait(false);
             }
 
             SetState(LastError is null ? WorkspaceState.Stopped : WorkspaceState.Faulted);
@@ -325,6 +334,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         var store = new LayoutSnapshotStore();
         using var provider = new VirtualDisplayRsProvider(topology);
         var captures = new List<MonitorCapture>();
+        var virtuals = new List<VirtualDisplay>();
         var desktopRestore = new List<(string Gdi, DisplayMode Mode)>();
         using var stopTracking = new CancellationTokenSource();
         Task trackingTask = Task.CompletedTask;
@@ -355,7 +365,6 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             // Virtual monitors.
             var specs = Enumerable.Range(1, Math.Clamp(o.ScreenCount, 1, WorkspaceLayout.MaxScreens)).Select(i => new ScreenSpec(i, o.Mode)).ToList();
             var placements = WorkspaceLayout.Compute(specs, new WorkspaceSettings { Preset = o.Preset, DistanceMeters = o.DistanceMeters });
-            var virtuals = new List<VirtualDisplay>();
             foreach (var spec in specs)
             {
                 var vd = await provider.AddAsync(spec.Resolution, 60, stop).ConfigureAwait(false);
@@ -555,7 +564,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             if (changedDesktop)
             {
-                await RestoreDesktopAsync(provider, topology, store, desktopRestore).ConfigureAwait(false);
+                await RestoreDesktopAsync(provider, topology, store, virtuals, desktopRestore).ConfigureAwait(false);
             }
 
             _tracker = null;
@@ -688,10 +697,17 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         Info("could not reorder the desktop; the workspace runs anyway (the mouse may need to cross the glasses area)");
     }
 
-    private async Task RestoreDesktopAsync(VirtualDisplayRsProvider provider, CcdDisplayTopology topology, LayoutSnapshotStore store, List<(string Gdi, DisplayMode Mode)> desktopRestore)
+    private async Task RestoreDesktopAsync(VirtualDisplayRsProvider provider, CcdDisplayTopology topology, LayoutSnapshotStore store, List<VirtualDisplay> virtuals, List<(string Gdi, DisplayMode Mode)> desktopRestore)
     {
         try
         {
+            var virtualNames = virtuals.Where(v => v.GdiDeviceName is not null).Select(v => v.GdiDeviceName!).ToList();
+            int returned = DeskWindows.ReturnFromVirtualScreens(topology.GetActiveMonitors(), virtualNames);
+            if (returned > 0)
+            {
+                Info($"moved {returned} window(s) from the virtual screens to the desk monitor");
+            }
+
             await provider.RemoveAllOwnedAsync(CancellationToken.None).ConfigureAwait(false);
             await Task.Delay(1000, CancellationToken.None).ConfigureAwait(false);
             var saved = await store.LoadAsync(CancellationToken.None).ConfigureAwait(false);
@@ -706,6 +722,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 topology.TrySetMode(gdi, original);
             }
 
+            RescueStrays(topology);
             Info($"cleanup: virtual monitors removed, layout restored{(desktopRestore.Count > 0 ? ", desktop refresh restored" : "")}");
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception)

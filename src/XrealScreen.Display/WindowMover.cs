@@ -55,6 +55,49 @@ public static partial class WindowMover
         return moved;
     }
 
+    /// <summary>
+    /// Parks normal or maximized app windows whose centre is on none of <paramref name="visible"/> onto
+    /// <paramref name="desk"/> (see <see cref="DeskPlacement.ParkOn"/>). Minimized windows are left alone.
+    /// </summary>
+    /// <returns>Number of windows moved.</returns>
+    public static int RescueOffScreen(Rectangle desk, IReadOnlyList<Rectangle> visible)
+    {
+        ArgumentNullException.ThrowIfNull(visible);
+        if (desk.Width < 1 || desk.Height < 1 || visible.Count == 0)
+        {
+            return 0;
+        }
+
+        int moved = 0;
+        foreach (nint hwnd in TopLevelAppWindows())
+        {
+            var placement = new WINDOWPLACEMENT { Length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!GetWindowRect(hwnd, out var rect)
+                || !GetWindowPlacement(hwnd, ref placement)
+                || placement.ShowCmd is SW_SHOWMINIMIZED or SW_MINIMIZE or SW_SHOWMINNOACTIVE)
+            {
+                continue;
+            }
+
+            var window = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            if (window.Width < 1 || window.Height < 1 || DeskPlacement.CenterIsInside(window, visible))
+            {
+                continue;
+            }
+
+            var r = placement.NormalPosition;
+            var place = DeskPlacement.ParkOn(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), desk);
+            placement.NormalPosition = new RECT(place.Left, place.Top, place.Right, place.Bottom);
+            placement.ShowCmd = placement.ShowCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE;
+            if (SetWindowPlacement(hwnd, ref placement))
+            {
+                moved++;
+            }
+        }
+
+        return moved;
+    }
+
     /// <summary>Moves the foreground window onto <paramref name="to"/> (see <see cref="GameDisplay.FitOnto"/>); maximized windows stay maximized.</summary>
     /// <returns>The moved window's title, or null when there is no movable foreground window.</returns>
     public static unsafe string? MoveForegroundWindow(Rectangle to)
