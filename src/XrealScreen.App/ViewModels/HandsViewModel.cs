@@ -217,11 +217,15 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
         };
         Stats = string.Create(CultureInfo.CurrentCulture, $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F0} ms per frame");
         RefreshCalibration();
+        if (s.Calibrating)
+        {
+            CalibrationText = "Calibrating now - the result shows here when all 5 dots are done. " + CalibrationText;
+        }
     }
 
     private void RefreshCalibration() =>
         CalibrationText = _service.SavedCalibration is { } c
-            ? string.Create(CultureInfo.CurrentCulture, $"Calibrated {c.Created.LocalDateTime:g} (error {c.RmsError:F3}{(c.RmsError > 0.05 ? ", high: calibrate again" : "")}).")
+            ? string.Create(CultureInfo.CurrentCulture, $"Saved calibration from {c.Created.LocalDateTime:g} (error {c.RmsError:F3}{(c.RmsError > 0.05 ? ", high: calibrate again" : "")}).")
             : "Not calibrated yet: Start calibrates first.";
 
     private static ClickMode ClickModeFromIndex(int index) => index switch

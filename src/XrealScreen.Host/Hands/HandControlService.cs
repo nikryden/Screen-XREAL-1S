@@ -22,9 +22,11 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private HandTargetWindow? _window;
     private HandCalibrationRun? _calibration;
     private HandCalibration? _calibrationToUse;
-    private volatile bool _beginCalibration;
+    private const string NoCameraText = "Waiting for the XREAL Eye camera picture - is the Eye attached and the glasses' Gesture Control off? The dots start as soon as the picture arrives. Esc cancels.";
+    private volatile bool _sawCamera;
     private volatile bool _cancelCalibration;
     private bool _closingWindow;
+    private bool _buttonDown;
     private ClickMode _click = ClickMode.Both;
 
     // statistics, written on the engine thread
@@ -84,6 +86,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         });
         engine.FrameProcessed += OnFrame;
         _engine = engine;
+        _sawCamera = false;
         _status = new(true, HandControlState.Starting, 0, 0, 0, false);
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
@@ -116,8 +119,13 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         engine.OutputEnabled = false;
         engine.Click = ClickMode.Dwell;
         engine.Calibration = HandCalibration.Default(HandCalibrationRun.EyeWidth, HandCalibrationRun.EyeHeight);
-        _beginCalibration = true;
-        Message?.Invoke("Calibrating: point at each green dot in the glasses and hold still until the ring fills. Esc cancels.");
+
+        // show the first dot now, not on the next frame: without a camera picture no frame comes (user, 2026-11-28)
+        lock (_gate)
+        {
+            _calibration?.Begin(_sawCamera ? null : NoCameraText);
+        }
+        Message?.Invoke($"Calibrating on {_area.Width}×{_area.Height} at {_area.X},{_area.Y} (window {_window?.ScreenBounds}): point at each green dot in the glasses and hold still until the ring fills. Esc cancels.");
     }
 
     public async Task StopAsync()
@@ -164,25 +172,45 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         var engine = _engine;
         if (frame.State == HandControlState.Reconnecting)
         {
-            Message?.Invoke("Camera stream lost; reconnecting (is the XREAL Eye attached and the glasses awake?).");
+            Message?.Invoke(_sawCamera
+                ? "Camera stream lost; reconnecting (is the XREAL Eye attached and the glasses awake?)."
+                : "No picture from the XREAL Eye yet; retrying. Is the Eye attached, and the glasses' Gesture Control off?");
         }
 
-        if (_beginCalibration)
+        if (frame.Camera is not null && !_sawCamera)
         {
-            _beginCalibration = false;
-            _calibration?.Begin();
+            _sawCamera = true;
+            lock (_gate)
+            {
+                _calibration?.ShowCurrentDot(); // replaces the "waiting for the camera" text
+            }
         }
 
         if (_cancelCalibration)
         {
             _cancelCalibration = false;
-            _calibration?.Cancel();
+            lock (_gate)
+            {
+                _calibration?.Cancel();
+            }
+
             RestoreOutput(engine, _calibrationToUse);
             Message?.Invoke("Calibration cancelled.");
         }
 
-        _window?.SetHandPoint(frame.ScreenPoint is { } sp ? new Point(sp.X - _area.X, sp.Y - _area.Y) : null, frame.Output.DwellProgress, frame.Output.ClickWait, frame.Output.DwellNeedsMove);
-        if (_calibration is { Active: true } run && run.OnFrame(frame) is { } outcome)
+        _buttonDown = frame.Output.Action switch { PointerAction.ButtonDown => true, PointerAction.ButtonUp => false, _ => _buttonDown && frame.Hand is not null };
+        if (_window is { } window)
+        {
+            window.SetHandPoint(frame.ScreenPoint is { } sp ? new Point(sp.X - _area.X, sp.Y - _area.Y) : null, frame.Output.DwellProgress, frame.Output.ClickWait, frame.Output.DwellNeedsMove);
+            window.SetHand(frame.Camera, frame.Hand, frame.Hand?.PinchRatio ?? float.NaN, _buttonDown, engine?.Calibration); // camera inset + skeleton
+        }
+        HandCalibrationOutcome? outcome;
+        lock (_gate)
+        {
+            outcome = _calibration is { Active: true } run ? run.OnFrame(frame) : null;
+        }
+
+        if (outcome is not null)
         {
             Message?.Invoke(outcome.Message);
             if (outcome.Accepted)

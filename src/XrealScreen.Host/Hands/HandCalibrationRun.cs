@@ -60,6 +60,15 @@ public sealed class HandCalibrationRun(HandTargetWindow? window, HandCalibration
         ShowTarget(firstText);
     }
 
+    /// <summary>Shows the current dot and its instructions again (after a waiting text).</summary>
+    public void ShowCurrentDot()
+    {
+        if (_active)
+        {
+            ShowTarget(null);
+        }
+    }
+
     /// <summary>Stops taking points (the window stays as it is).</summary>
     public void Cancel() => _active = false;
 

@@ -78,6 +78,9 @@ public sealed class HandTargetWindow : IDisposable
 
     public Size ClientSize => _form.ClientSize;
 
+    /// <summary>Where the window really is on the desktop (diagnostics).</summary>
+    public Rectangle ScreenBounds => _form.IsHandleCreated ? (Rectangle)_form.Invoke(() => _form.Bounds) : Rectangle.Empty;
+
     /// <summary>Shows a target at (u, v) of the window (0..1) with the given diameter in pixels; null hides it.</summary>
     public void ShowTarget(double? u, double? v, float diameter, Color color)
     {
