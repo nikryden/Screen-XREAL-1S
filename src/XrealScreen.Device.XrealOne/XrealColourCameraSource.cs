@@ -70,6 +70,15 @@ public sealed class XrealColourCameraSource(XrealColourCameraOptions? options = 
             }
 
             control = await XrealControlClient.ConnectAsync(endpoints, _options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // a program that crashed while the camera ran never sent its stop; the glasses accept a stop when off too
+                await control.StopColourCameraAsync(_options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or TimeoutException)
+            {
+            }
+
             await control.StartColourCameraAsync(_options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
 
             await using var stream = video.GetStream();

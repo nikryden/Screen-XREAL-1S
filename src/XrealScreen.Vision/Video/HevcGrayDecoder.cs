@@ -89,42 +89,71 @@ public sealed unsafe class HevcGrayDecoder : IDisposable
         Drain(onFrame);
     }
 
+    /// <summary>MFT_OUTPUT_DATA_BUFFER, marshalled by hand (see <see cref="ProcessOutput"/>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeOutputBuffer
+    {
+        public uint StreamId;
+        public IntPtr Sample;
+        public uint Status;
+        public IntPtr Events;
+    }
+
     private void Drain(GrayFrameHandler onFrame)
     {
         while (true)
         {
-            IMFSample? outSample = _providesSamples ? null : CreateOutputSample();
-            var buffer = new OutputDataBuffer { StreamID = 0, Sample = outSample! };
-            var result = _decoder.ProcessOutput(ProcessOutputFlags.None, 1, ref buffer, out _);
+            IMFSample? ours = _providesSamples ? null : CreateOutputSample();
+            var buffer = new NativeOutputBuffer { Sample = ours?.NativePointer ?? IntPtr.Zero };
+            int hr = ProcessOutput(ref buffer);
+            if (buffer.Events != IntPtr.Zero)
+            {
+                Marshal.Release(buffer.Events);
+            }
+
+            // exactly one owner per sample: ours (we created it) or one the decoder handed us with its own reference
+            IMFSample? theirs = buffer.Sample != IntPtr.Zero && buffer.Sample != ours?.NativePointer ? new IMFSample(buffer.Sample) : null;
             try
             {
-                buffer.Events?.Dispose();
-                if (result.Code == NeedMoreInput)
+                if (hr == NeedMoreInput)
                 {
                     return;
                 }
 
-                if (result.Code == StreamChange)
+                if (hr == StreamChange)
                 {
                     SelectNv12Output();
                     continue;
                 }
 
-                result.CheckError();
-                if (buffer.Sample is { } decoded)
+                Marshal.ThrowExceptionForHR(hr);
+                if ((theirs ?? ours) is { } decoded)
                 {
                     Emit(decoded, onFrame);
                 }
             }
             finally
             {
-                if (!ReferenceEquals(buffer.Sample, outSample))
-                {
-                    buffer.Sample?.Dispose();
-                }
-
-                outSample?.Dispose();
+                theirs?.Dispose();
+                ours?.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// IMFTransform::ProcessOutput through the vtable (slot 25). Vortice's OutputDataBuffer wraps the returned sample
+    /// in a second managed object without its own reference, so disposing both released it twice and crashed the
+    /// runtime (ExecutionEngineException, user 2026-11-28).
+    /// </summary>
+    private int ProcessOutput(ref NativeOutputBuffer buffer)
+    {
+        IntPtr self = _decoder.NativePointer;
+        var vtable = *(IntPtr**)self;
+        var call = (delegate* unmanaged[Stdcall]<IntPtr, uint, uint, NativeOutputBuffer*, uint*, int>)vtable[25];
+        uint status;
+        fixed (NativeOutputBuffer* p = &buffer)
+        {
+            return call(self, 0, 1, p, &status);
         }
     }
 
