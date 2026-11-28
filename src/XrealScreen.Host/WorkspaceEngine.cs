@@ -151,7 +151,12 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         if (_state != WorkspaceState.Running)
         {
             await _runTask.ConfigureAwait(false); // wait for cleanup to finish
-            throw LastError ?? new OperationCanceledException("Workspace start was cancelled.");
+            if (LastError is { } error)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw(); // keeps the session's stack in crash.log
+            }
+
+            throw new OperationCanceledException("Workspace start was cancelled.");
         }
     }
 
@@ -207,12 +212,13 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
     /// <summary>
     /// Starts capture of a virtual monitor. A brand-new indirect monitor can be in the topology before
-    /// Windows.Graphics.Capture accepts its HMONITOR (E_INVALIDARG), so this retries for about two seconds.
+    /// Windows.Graphics.Capture accepts its HMONITOR (E_INVALIDARG), so this retries for about five seconds.
+    /// A size Windows has not used for that monitor before (e.g. Fill screens) seems to take longer [hypothesis, 2026-11-28].
     /// Idea from the fork nielsver/XrealScreen (commit 5be8426).
     /// </summary>
     private async Task<MonitorCapture> OpenCaptureAsync(GraphicsDevice gd, DisplayMonitor monitor, CancellationToken ct)
     {
-        const int attempts = 5;
+        const int attempts = 12;
         for (int attempt = 1; ; attempt++)
         {
             IntPtr hmon = MonitorHandle(monitor);
@@ -711,6 +717,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
     private async Task ArrangeDesktopAsync(WorkspaceOptions o, CcdDisplayTopology topology, List<VirtualDisplay> virtuals, DisplayMonitor glasses, CancellationToken stop)
     {
         await Task.Delay(1000, stop).ConfigureAwait(false);
+        var forced = new List<VirtualDisplay>();
         foreach (var vd in virtuals.Where(v => v.GdiDeviceName is not null))
         {
             var current = topology.GetActiveMonitors().FirstOrDefault(m => m.GdiDeviceName == vd.GdiDeviceName);
@@ -718,7 +725,24 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             {
                 bool ok = topology.TrySetMode(vd.GdiDeviceName!, new DisplayMode(vd.Resolution, vd.RefreshHz, 32));
                 Info($"{vd.GdiDeviceName}: Windows restored {current.Resolution}; set {vd.Resolution}: {(ok ? "ok" : "rejected")}");
+                forced.Add(vd);
             }
+        }
+
+        // Wait (up to 3 s) until every forced size is live: each mode change gives the monitor a new HMONITOR.
+        for (int i = 0; i < 15 && forced.Count > 0; i++)
+        {
+            var live = topology.GetActiveMonitors();
+            forced.RemoveAll(vd => live.Any(m => m.GdiDeviceName == vd.GdiDeviceName && m.Resolution == vd.Resolution));
+            if (forced.Count > 0)
+            {
+                await Task.Delay(200, stop).ConfigureAwait(false);
+            }
+        }
+
+        if (forced.Count > 0)
+        {
+            Info($"still not at the wanted size: {string.Join(", ", forced.Select(v => $"{v.GdiDeviceName} {v.Resolution}"))}");
         }
 
         await Task.Delay(800, stop).ConfigureAwait(false);
