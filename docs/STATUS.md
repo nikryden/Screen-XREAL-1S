@@ -3,7 +3,7 @@
 > Read this first. Update it at the end of every task (see skill `docs-handoff`).
 
 ## Current
-- **Milestone:** M4/M5 (workspace in the app) — **mostly done**; M6 started (crash-safe restore). Last updated 2026-10-12.
+- **Milestone:** M4/M5 (workspace in the app) — **mostly done**; M6 started (crash-safe restore); M9 Eye/hand control in progress; ideas from the fork nielsver/XrealScreen being ported (control port first). Last updated 2026-11-28.
 - The app is usable end to end: Start menu → **XrealScreen** → Home → **Start workspace**.
 
 ## Done
@@ -34,7 +34,13 @@
 - 235/235 tests.
 
 ## Next steps
-- **Control port next:** user tries the Device page card (drag the slider, Clear / Middle / Dark; Middle is untested on the glasses), then Connect check + Send setup (fork's `GlassesLink`, keeping UltraWide Off at 120 Hz for head tracking, ADR-0010), brightness/dimmer in the app.
+**START HERE (fresh session, 2026-11-28 handoff).** Branch `feature/control-port-set` is pushed, PR not opened yet (https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/control-port-set). Fork review and what is left to port: `docs/findings/fork-nielsver-review.md`.
+- A. **User:** start the app → Device → Brightness and dimmer: drag the slider (glasses follow without lag?), Clear / Middle / Dark (Middle untested). Then open and merge the PR.
+- B. **Connect check + Send setup** on a new branch from `origin/main`: port the idea of the fork's `Host/GlassesLink.cs` + `Core/Workspace/GlassesPictureSetup.cs` onto our `XrealControlClient` (send `SetSingleImageAsync`/`SetButtonsEnabledAsync`); head tracking keeps UltraWide Off at 120 Hz (ADR-0010), glasses anchor asks for 3840×1080; show the checklist on the Device page and in `xrs`.
+- C. **Small fork ports**, one commit each: XREAL One EDID 0x4101 in `GlassesCatalog`; capture by device name + retry in `WorkspaceEngine`; windows back to the desk on stop (`DeskWindows`); Ctrl+Alt+1…6 / Ctrl+Alt+0.
+- **Token rules (user, 2026-11-28):** give a budget per step (new input / output) before starting, measure with `tools/Get-ClaudeTokenUsage.ps1 -Since <UTC start> -Session <id>` after each step, stop and ask if a step goes > 50 % over, add a row to the ROADMAP token log. Read the fork only for the file named in the step; build only the projects touched (App only when the app is not running); one-line replies per step.
+
+Older steps:
 0. **Website deploy (user):** add the GitHub secrets `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, `FTP_DIR` (`web/README.md`), merge the website PR (or Actions → Website → Run workflow), then check https://xrealscreen.timeonline.se in a browser (HTTPS certificate, CSP headers, `/sv/`, 404). Update the download text once the first GitHub release exists.
 1. MSI install test (admin): `msiexec /i artifacts\msi\XrealScreen-0.1.0-x64.msi /l*v install.log` → Start menu entry (two "XrealScreen" entries while the dev MSIX is registered), app starts, tray icon, Settings → Start with Windows (HKCU Run value + sign-in start in tray), workspace in the glasses, Repair, uninstall (Run value gone). Then the driver page in Windows Sandbox or a spare PC (fresh install: certificate + device + driver; uninstall removes them). Payload trimming (Windows App SDK AI components). Signing later (ADR-0013).
 2. Store: reserve the name in Partner Center, fill `installer\store\StoreIdentity.json`, run `Build-StorePackage.ps1 -RunWack` (admin), privacy policy URL https://xrealscreen.timeonline.se/privacy.html (live after the website deploy), submit. Driver for Store users: EV certificate + attestation signing, then a GitHub release with `XrealScreen-Driver.zip` (the app links to releases/latest). Check the driver-missing banner on a PC without the driver (Sandbox).
@@ -69,15 +75,6 @@
 ## Session log
 | Date | Agent | Summary |
 |------|-------|---------|
-| 2026-10-10 | Claude | Head look worked in Skyrim; games on the glasses: glasses primary while head look runs (crash-safe), Ctrl+Alt+G moves the active window. |
-| 2026-10-10 | Claude | `xrs imu mouse` waits for and reconnects to the glasses' IMU instead of exiting on a connect timeout. |
-| 2026-10-10 | Claude | Games page in the app for head look; loop moved to `HeadLookEngine` (shared with `xrs imu mouse`). |
-| 2026-10-10 | Claude | Developer SDK (XrealScreen.Sdk) + local API (JSON-RPC over a named pipe, Contracts, Sdk.Client), docs/sdk, samples, NuGet packing, 48 new tests (ADR-0012). |
-| 2026-10-11 | Claude | Microsoft Store packaging: Build-StorePackage.ps1 (unsigned x64+ARM64 bundle), driver-missing detection + Get the driver link, standalone driver zip script, ADR-0005 update. |
-| 2026-10-11 | Claude | MSI with FalkForge (ADR-0013): unpackaged app + Run-key autostart, `xrs driver` (C# driver setup), installer/msi + Build-Msi.ps1. |
-| 2026-10-11 | Claude | NuGet publishing prep: package README links made absolute, IDs checked free on nuget.org; push steps for the user in Next steps. |
-| 2026-10-12 | Claude | App: navigation pane resizable by dragging its edge (collapses to icons below 160 px, reopens at the last width; saved in app.json). |
-| 2026-10-12 | Claude | App looks (ADR-0014): Classic / Lens / Instrument / Stage (default) picked in Settings and switched live; Stage monitor view on Home and Screens. |
 | 2026-10-25 | Claude | Website (ADR-0015): static `web/` site in English + Swedish, privacy policy, `.htaccess`, link checker, FTPS deploy workflow. |
 | 2026-10-29 | Claude | XREAL Eye: feed on 52997 decoded, hand tracking test with the user; finding, ADR-0016 (Proposed), ROADMAP M9 plan. |
 | 2026-10-29 | Claude | M9 plan: colour camera research (E9), firmware + calibration over port 52999, keyboard languages (sv/en data files), glasses info panel, token log + `tools/Get-ClaudeTokenUsage.ps1`. |
@@ -87,4 +84,4 @@
 | 2026-10-31 | Claude | E10 read-only probe (0x2711 hangs control service; 52996 = 90 Hz timing; Gesture Control ON stops feed); XREAL SDK C#/Unity read as reference → `xreal-sdk-reference.md`, grayscale Blend Mode + reprojection ideas in plan. |
 | 2026-10-31 | Claude | M9 E2: hand tracking engine (MediaPipe on ONNX Runtime) in XrealScreen.Vision, xrs hands eval/live, model conversion script; live pinch test with spoken count → thresholds 0.25/0.45 + 150 ms release. |
 | 2026-11-01 | Claude | M9 E3: hand control in xrs (calibration, pinch/dwell click, precision zone, camera reconnect, target test window); 8 target tests with the user, ≤ 1 miss not reached yet. |
-| 2026-11-28 | Claude | Fork nielsver/XrealScreen reviewed for ideas; control-port set commands (brightness, dimmer, one picture, buttons) in our client with an allow list, tests, `xrs device set`; verified on the 1S; Device page card for brightness and dimmer. |
+| 2026-11-28 | Claude | Fork nielsver/XrealScreen reviewed for ideas; control-port set commands (brightness, dimmer, one picture, buttons) in our client with an allow list, tests, `xrs device set`; verified on the 1S; Device page card for brightness and dimmer; handoff + fork review finding. |

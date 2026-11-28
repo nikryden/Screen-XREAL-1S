@@ -1,0 +1,31 @@
+# Fork review: nielsver/XrealScreen
+
+Reviewed 2026-11-28. Fork of this repo (MIT), author Niels Vervoort. Local clone on the dev PC: `E:\GIT\Screen-Xreal Forks\XrealScreen` (read it, do not merge it). Based on our `ff37749` (16 commits, 2026-10-15/16) plus a merge of our `afa70ca` and 7 HUD/Hands commits (2026-11-03). About 11,000 lines added. Hardware claims below are the fork author's, on an **XREAL One**, not ours.
+
+Porting rule: write it in our code (no second implementation of what we have), credit the fork in `docs/legal/SOURCES.md` (and `THIRD-PARTY-NOTICES.md` if code is ported), never merge the branch as a whole (it deletes our STATUS session log; its ADR-0017–0019 clash with our numbering).
+
+## Improvements to our code (port)
+| Idea | Fork location | Status here |
+|------|---------------|-------------|
+| Control-port SET (brightness, dimmer, display input, scene) | `OneControlWire.cs`, `OneControlClient.cs` | **Done 2026-11-28** in our `ControlWire`/`XrealControlClient` with an allow list; [verified-hw] 1S |
+| XREAL One EDID `MRG4101` (0x4101), 3840×1080 | `Core/Devices/GlassesCatalog.cs` (one line) | open — fork: [from-source:MIT] seen on a One 2026-10-16 |
+| Capture HMONITOR by GDI device name + retry (WGC `E_INVALIDARG` on a brand-new indirect monitor; top-left point can hit the neighbour) | `Render/Capture/CaptureInterop.MonitorForDevice`, `WorkspaceEngine` (commit `5be8426`) | open — ours: `WorkspaceEngine.cs` uses `MonitorAt(m.X, m.Y)` |
+| Windows on virtual screens go back to the desk on stop; off-screen rescue | `Host/DeskWindows.cs`, `Display/WindowMover.RescueOffScreen`, `WorkspaceRecovery` (`ab69c61`) | open |
+| `IGlassesScene` seam in the presenter | `Render/Scene/IGlassesScene.cs` | only if a second scene is built |
+
+## New features (optional, decide per item)
+- Connect check (picture, NCM adapter, ports, ID + firmware, IMU rate) and Send setup (CCD picture mode per workspace type): `Host/GlassesLink.cs`, `Core/Workspace/GlassesPictureSetup.cs`. Port onto `XrealControlClient`; head tracking must keep UltraWide Off at 120 Hz (ADR-0010), not the fork's 3840×1080.
+- Send active window to screen 1–6 (Ctrl+Alt+1…6), cursor to main screen (Ctrl+Alt+0): `Display/ScreenDesk.cs`, `App/Controls/DeskActions.xaml`, tray (`b0de49d`, `78b8867`).
+- Hands page + Ctrl+Alt+J + tray item (= our M9 E3 app part): `App/Pages/HandsPage.xaml`, `ViewModels/HandsViewModel.cs` (`f539140`). Adapt, do not copy.
+- App opened from a virtual screen opens there (`App/AppOpenHook.cs`, global WinEvent hook): opt-in only.
+- Glasses-anchor grid of 4–6 screens, width/height/margin sliders, frame styles (`Core/Workspace/AnchorSplit.cs`).
+- Clear HUD mode (flight marks, glance actions): own mode, needs an ADR.
+
+## Downgrades for us (do not take)
+- Head tracking forced to 3840×1080: on the 1S that is UltraWide 32:9, 60 Hz only, instead of 120 Hz [verified-hw 2026-09-26, `xreal-1s-hardware.md`].
+- Rounded screen corners: glasses-anchor screens are 1:1 desktop pixels, so the corners (window close button) are cut; the fork changed our corner test to expect that.
+- Gradient frame default (36 px) and glasses-anchor width default 50 %: cover the see-through room and shrink the screens.
+- "Off (16:9)" renamed "Full picture": no longer matches the glasses OSD name.
+- Second control client next to ours; `WorkspaceViewModel` +750 lines.
+- Website workflow skips silently without FTP secrets: on our repo a missed deploy would no longer fail. Only acceptable if it skips just for forks.
+- Grok CLI on a live mirror of the main monitor: uploads a screenshot about every 10 s and runs the CLI with `--yolo`. Conflicts with our privacy policy.
