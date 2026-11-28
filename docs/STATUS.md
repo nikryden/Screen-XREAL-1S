@@ -84,3 +84,4 @@
 | 2026-10-31 | Claude | E10 read-only probe (0x2711 hangs control service; 52996 = 90 Hz timing; Gesture Control ON stops feed); XREAL SDK C#/Unity read as reference → `xreal-sdk-reference.md`, grayscale Blend Mode + reprojection ideas in plan. |
 | 2026-10-31 | Claude | M9 E2: hand tracking engine (MediaPipe on ONNX Runtime) in XrealScreen.Vision, xrs hands eval/live, model conversion script; live pinch test with spoken count → thresholds 0.25/0.45 + 150 ms release. |
 | 2026-11-01 | Claude | M9 E3: hand control in xrs (calibration, pinch/dwell click, precision zone, camera reconnect, target test window); 8 target tests with the user, ≤ 1 miss not reached yet. |
+| 2026-11-28 | Claude | Instrument look: Field map clips screens to the ±90° field (cut side drawn open), head line stays at the edge; `images/look-instrument.png` retaken. |
