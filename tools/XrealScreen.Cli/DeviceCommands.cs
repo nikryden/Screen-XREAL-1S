@@ -70,8 +70,38 @@ internal static class DeviceCommands
 
             return 0;
         });
-        var device = new Command("device", "Information read from the connected glasses.");
+        var settingName = new Argument<string>("setting") { Description = "brightness (0-9), dimmer (0 clear, 1 middle, 2 dark), display-input (0 = one picture), scene (0 = buttons enabled)." };
+        settingName.AcceptOnlyFromAmong([.. ControlSetting.All.Select(s => s.Name)]);
+        var value = new Argument<int>("value") { Description = "New value." };
+        var set = new Command("set", "Change one glasses setting over the control port. Only the settings listed are allowed.") { settingName, value, host };
+        set.SetAction(async (parse, ct) =>
+        {
+            var setting = ControlSetting.All.Single(s => s.Name == parse.GetValue(settingName));
+            int level = parse.GetValue(value);
+            if (level < setting.Min || level > setting.Max)
+            {
+                Console.WriteLine($"{setting.Name} must be {setting.Min}–{setting.Max}.");
+                return 1;
+            }
+
+            try
+            {
+                var timeout = TimeSpan.FromSeconds(3);
+                await using var control = await XrealControlClient.ConnectAsync(OneEndpoints.Default with { Host = parse.GetValue(host)! }, timeout, ct).ConfigureAwait(false);
+                await control.SetAsync(setting, level, timeout, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or TimeoutException or InvalidDataException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                Console.WriteLine($"Could not set {setting.Name}: {ex.Message}");
+                return 2;
+            }
+
+            Console.WriteLine($"Set {setting}: {level}. Check with `xrs device info` that the glasses still answer.");
+            return 0;
+        });
+        var device = new Command("device", "Information read from, and a few settings sent to, the connected glasses.");
         device.Subcommands.Add(info);
+        device.Subcommands.Add(set);
         return device;
     }
 

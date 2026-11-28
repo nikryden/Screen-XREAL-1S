@@ -55,8 +55,8 @@ XREAL's updater (https://www.xreal.com/ota/) shows the full firmware as `15.1.03
 
 ## Control features (one-xr reports) [from-source:MIT], all [hypothesis] for 1S
 - `zeroView()` / recalibrate (recenter)
-- brightness, dimmer (electrochromic)
-- scene / input mode
+- brightness `0x271C` (0–9), dimmer `0x2727` (0 clear, 1 middle, 2 dark): SET body `1A <len> [08 <varint>]`, reply `22 00` or `22 02 08 <status>` (0 = accepted). Sent by `xrs device set` (2026-11-28); not yet tried on the 1S.
+- scene mode `0x2829` (0 = buttons enabled), display input mode `0x2822` (0 = one picture, not side-by-side stereo): same SET format; only value 0 is allowed in our client. Not yet tried on the 1S.
 - key events (see `XREALKeyType` in `xreal-sdk.md`)
 - device id / firmware version
 

@@ -5,7 +5,7 @@ XrealScreen is MIT-licensed. This file lists third-party components it uses or d
 ## Ported code
 | Component | License | Where | What |
 |-----------|---------|-------|------|
-| [Skarian/one-xr](https://github.com/Skarian/one-xr) - Copyright (c) 2026 Neil Skaria | MIT | `src/XrealScreen.Device.XrealOne/OneReportFramer.cs`, `src/XrealScreen.Device.XrealOne/ControlWire.cs` | Stream framing and 128-byte report field offsets; control-port message framing, GET property encoding and command ids (re-implemented in C#) |
+| [Skarian/one-xr](https://github.com/Skarian/one-xr) - Copyright (c) 2026 Neil Skaria | MIT | `src/XrealScreen.Device.XrealOne/OneReportFramer.cs`, `src/XrealScreen.Device.XrealOne/ControlWire.cs` | Stream framing and 128-byte report field offsets; control-port message framing, GET and SET property encoding and command ids (re-implemented in C#) |
 | [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe) - Copyright Google LLC | Apache-2.0 | `src/XrealScreen.Vision/Hands/PalmDecoder.cs`, `src/XrealScreen.Vision/Hands/HandRoi.cs` | Hand landmarker graph parameters: palm SSD anchors and decoding, weighted NMS, hand-region rules (re-implemented in C#). The hand models themselves are converted by `tools/Convert-HandModels.ps1` and carry `LICENSE-mediapipe.txt`. |
 | [MolotovCherry/virtual-display-rs](https://github.com/MolotovCherry/virtual-display-rs) - Copyright (c) 2024 Cherry | MIT | `src/XrealScreen.Display/VirtualDisplayRs/VdrsProtocol.cs` | Driver IPC wire format (JSON messages, 0x04 terminator) re-implemented in C#. The driver binary is also redistributed (below). |
 

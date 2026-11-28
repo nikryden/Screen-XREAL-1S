@@ -98,6 +98,108 @@ public class ControlPortTests
     }
 
     [Fact]
+    public void EncodesSetRequestLikeOneXr()
+    {
+        var bytes = ControlWire.EncodeRequest(ControlSetting.Brightness.Command, 1, ControlWire.EncodeSetNumberBody(5));
+
+        Assert.Equal(Convert.FromHexString("271C" + "00000008" + "80000001" + "1A020805"), bytes);
+    }
+
+    [Fact]
+    public void SetBodyUsesMultiByteNumbers() =>
+        Assert.Equal(Convert.FromHexString("1A03088001"), ControlWire.EncodeSetNumberBody(128));
+
+    [Theory]
+    [InlineData("2200")]
+    [InlineData("22020800")]
+    public void SetReplyWithoutStatusOrStatusZeroIsAccepted(string hex) =>
+        ControlWire.ParseStatus(Convert.FromHexString(hex));
+
+    [Theory]
+    [InlineData("220400000000")]
+    [InlineData("2203080000")]
+    public void SetReplyOfUnknownShapeThrows(string hex) =>
+        Assert.Throws<InvalidDataException>(() => ControlWire.ParseStatus(Convert.FromHexString(hex)));
+
+    [Fact]
+    public void SetReplyWithStatusThrows()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => ControlWire.ParseStatus(Convert.FromHexString("22020803")));
+        Assert.Contains("status 3", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyKnownSettingsCanBeSent()
+    {
+        Assert.Equal([0x271C, 0x2727, 0x2822, 0x2829], ControlSetting.All.Select(s => (int)s.Command));
+        Assert.DoesNotContain(ControlSetting.All, s => s.Command == 0x2711);
+    }
+
+    [Fact]
+    public async Task ClientSendsSettingsAndRefusesOutOfRangeValues()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var received = new List<(ushort Magic, string Body)>();
+
+        var server = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptTcpClientAsync(ct);
+            await using var stream = socket.GetStream();
+            for (int i = 0; i < 4; i++)
+            {
+                var request = await ControlWire.ReadAsync(stream, 1024, ct);
+                Assert.NotNull(request);
+                received.Add((request.Value.Magic, Convert.ToHexString(request.Value.Body)));
+                // A key event comes first; the reply is "22 00" (accepted).
+                await stream.WriteAsync(ControlWire.EncodeReply(0x272E, 0, [0x08, 0x01]), ct);
+                await stream.WriteAsync(ControlWire.EncodeReply(request.Value.Magic, request.Value.TransactionId, [0x22, 0x00]), ct);
+            }
+        }, ct);
+
+        await using var client = await XrealControlClient.ConnectAsync(new OneEndpoints { Host = "127.0.0.1", ControlPort = port }, TimeSpan.FromSeconds(5), ct);
+        var timeout = TimeSpan.FromSeconds(5);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SetBrightnessAsync(10, timeout, ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SetDimmerAsync(-1, timeout, ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SetAsync(ControlSetting.DisplayInputMode, 1, timeout, ct));
+        await client.SetBrightnessAsync(9, timeout, ct);
+        await client.SetDimmerAsync(2, timeout, ct);
+        await client.SetSingleImageAsync(timeout, ct);
+        await client.SetButtonsEnabledAsync(timeout, ct);
+        await server;
+
+        // The refused values never reached the glasses: the first request is brightness 9.
+        Assert.Equal(
+            [((ushort)0x271C, "1A020809"), ((ushort)0x2727, "1A020802"), ((ushort)0x2822, "1A020800"), ((ushort)0x2829, "1A020800")],
+            received);
+    }
+
+    [Fact]
+    public async Task ClientThrowsWhenGlassesRejectASetting()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var server = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptTcpClientAsync(ct);
+            await using var stream = socket.GetStream();
+            var request = await ControlWire.ReadAsync(stream, 1024, ct);
+            Assert.NotNull(request);
+            await stream.WriteAsync(ControlWire.EncodeReply(request.Value.Magic, request.Value.TransactionId, [0x22, 0x02, 0x08, 0x01]), ct);
+        }, ct);
+
+        await using var client = await XrealControlClient.ConnectAsync(new OneEndpoints { Host = "127.0.0.1", ControlPort = port }, TimeSpan.FromSeconds(5), ct);
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => client.SetDimmerAsync(1, TimeSpan.FromSeconds(5), ct));
+        Assert.Contains("status 1", ex.Message, StringComparison.Ordinal);
+        await server;
+    }
+
+    [Fact]
     public void ParsesCalibrationCameras()
     {
         // Shape and camera values of the 1S + Eye calibration (2026-10-29), serial omitted.

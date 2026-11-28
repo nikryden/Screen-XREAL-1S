@@ -75,6 +75,8 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | E10 read-only probe (control scan stopped at 0x2711, listen-only 52996/camera with Gesture Control on/off), SDK AXR facts | 2026-10-31 | 72 | 187,686 | 12,869,378 | 36,545 |
 | XREAL SDK C#/Unity read as reference + E2 hand tracking (prototype, engine, tests, CLI, 3 live pinch tests) | 2026-10-31 | 103 | 227,536 | 35,296,450 | 119,671 |
 | E3 hand control in xrs (engine, calibration, dwell, precision zone, 8 spoken target tests) | 2026-11-01 | 147 | 827,618 | 43,938,484 | 153,084 |
+| Fork review (nielsver/XrealScreen): ideas, improvements vs downgrades, plan | 2026-11-28 | 26 | 103,984 | 2,542,170 | 16,626 |
+| Control-port set commands (client, allow list, tests, `xrs device set`, docs); budget ≤ 35k new input / ≤ 25k output | 2026-11-28 | 14 | 27,322 | 2,159,683 | 16,023 |
 
 **E0 Camera feed foundation**
 Built (2026-10-29, `feature/eye-camera-e0`): `EyeFrameFramer`, pooled `EyeFrame`, `XrealEyeCameraSource` (reconnect is left to the caller, like `XrealOneImuSource`) and `.xrcam` (`XrcamWriter`/`XrcamReader`) in `Device.XrealOne`; `xrs camera snapshot | record | live`; tests on synthetic frames (no real room images in the repo); **glasses info**: `ControlWire` + `XrealControlClient` (port 52999, read-only GETs) + `GlassesInfo`/`GlassesCalibration` → `xrs device info` and a **Glasses** card on the app's Device page (software + DSP version, serial number, cameras with field of view, calibration date) — **no update check**.
