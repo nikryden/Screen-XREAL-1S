@@ -33,6 +33,18 @@ internal static class DeskWindows
         return moved;
     }
 
+    /// <summary>Ctrl+Alt+1…6: moves the foreground window onto virtual screen <paramref name="number"/>.</summary>
+    /// <returns>The moved window's title, or null when nothing was moved.</returns>
+    public static string? SendForegroundTo(IReadOnlyList<DisplayMonitor> monitors, IReadOnlyList<string> virtualGdiNames, int number) =>
+        number >= 1 && DeskPlacement.ScreenTarget(monitors, virtualGdiNames, number) is { } target
+            ? WindowMover.MoveForegroundWindow(DeskPlacement.Bounds(target))
+            : null;
+
+    /// <summary>Ctrl+Alt+0: puts the cursor in the centre of the home desk monitor.</summary>
+    public static bool CursorToDesk(IReadOnlyList<DisplayMonitor> monitors, IReadOnlyList<string> virtualGdiNames) =>
+        DeskPlacement.ScreenTarget(monitors, virtualGdiNames, 0) is { } home
+        && WindowMover.CenterCursorOn(DeskPlacement.Bounds(home));
+
     /// <summary>After the layout is restored: parks windows whose centre is on no monitor onto the home monitor.</summary>
     public static int RescueStrays(IReadOnlyList<DisplayMonitor> monitors)
     {

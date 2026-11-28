@@ -144,6 +144,14 @@ public static partial class WindowMover
         return new string(title, 0, Math.Max(0, copied));
     }
 
+    /// <summary>Puts the mouse cursor in the centre of <paramref name="area"/>.</summary>
+    /// <returns>False when Windows refused (for example while a secure desktop is shown).</returns>
+    public static bool CenterCursorOn(Rectangle area)
+    {
+        var center = DeskPlacement.Center(area);
+        return SetCursorPos(center.X, center.Y);
+    }
+
     /// <summary>Same offset inside <paramref name="to"/> as inside <paramref name="from"/>, shrunk and shifted to fit.</summary>
     public static Rectangle Relocate(Rectangle window, Rectangle from, Rectangle to)
     {
@@ -300,4 +308,8 @@ public static partial class WindowMover
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPos(int x, int y);
 }

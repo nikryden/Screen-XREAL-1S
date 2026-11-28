@@ -98,6 +98,38 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         _stabilizer?.Reset();
     }
 
+    private volatile string[] _screenNames = [];
+
+    /// <summary>GDI names of the running session's virtual screens in screen order (empty for one not attached); empty when none run.</summary>
+    public IReadOnlyList<string> VirtualScreenNames => _screenNames;
+
+    /// <summary>Ctrl+Alt+1…6: moves the active window onto virtual screen <paramref name="number"/> (1 = first).</summary>
+    /// <returns>The moved window's title, or null when nothing was moved (no such screen, no movable window, elevated app).</returns>
+    public string? MoveActiveWindowToScreen(int number)
+    {
+        var names = _screenNames;
+        return names.Length == 0 ? null : DeskWindows.SendForegroundTo(ActiveMonitors(), names, number);
+    }
+
+    /// <summary>Ctrl+Alt+0: moves the mouse cursor to the centre of the desk monitor.</summary>
+    public bool MoveCursorToDesk()
+    {
+        var names = _screenNames;
+        return names.Length > 0 && DeskWindows.CursorToDesk(ActiveMonitors(), names);
+    }
+
+    private static IReadOnlyList<DisplayMonitor> ActiveMonitors()
+    {
+        try
+        {
+            return new CcdDisplayTopology().GetActiveMonitors();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return []; // display change in progress
+        }
+    }
+
     /// <summary>Starts a session; returns when the glasses show the workspace (or throws).</summary>
     public async Task StartAsync(WorkspaceOptions options, CancellationToken cancellationToken)
     {
@@ -249,6 +281,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
+            _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
 
             var monitors = topology.GetActiveMonitors();
             glasses = GlassesDisplayLocator.FindGlasses(monitors) ?? glasses;
@@ -312,6 +345,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         }
         finally
         {
+            _screenNames = [];
             foreach (var c in captures)
             {
                 c.Dispose();
@@ -373,6 +407,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
+            _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
 
             // Other monitors to the glasses refresh (DWM clock, ADR-0009).
             if (o.SyncDesktopRefresh)
@@ -543,6 +578,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         }
         finally
         {
+            _screenNames = [];
             await stopTracking.CancelAsync().ConfigureAwait(false);
             try
             {

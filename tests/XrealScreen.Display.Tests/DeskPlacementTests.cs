@@ -48,4 +48,30 @@ public class DeskPlacementTests
         Assert.Equal(new Rectangle(-1360, 240, 800, 600), DeskPlacement.ParkOn(new Rectangle(5000, 5000, 800, 600), desk));
         Assert.Equal(desk, DeskPlacement.ParkOn(new Rectangle(0, 0, 4000, 3000), desk));
     }
+
+    [Fact]
+    public void ScreenTarget_NumbersFollowScreenOrder_ZeroIsTheDesk()
+    {
+        var monitors = new[]
+        {
+            Monitor("V2", 1920, 1080, 0, primary: true),
+            Monitor("D", 2560, 1440, 1920),
+            Monitor("V1", 1920, 1080, 4480),
+        };
+        string[] names = ["v1", "V2"];
+        Assert.Equal("V1", DeskPlacement.ScreenTarget(monitors, names, 1)?.GdiDeviceName);
+        Assert.Equal("V2", DeskPlacement.ScreenTarget(monitors, names, 2)?.GdiDeviceName);
+        Assert.Equal("D", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName);
+    }
+
+    [Fact]
+    public void ScreenTarget_NullForMissingOrDetachedScreens()
+    {
+        var monitors = new[] { Monitor("D", 1920, 1080, 0, primary: true), Monitor("V2", 1920, 1080, 1920) };
+        string[] names = ["", "V2"]; // screen 1 not attached
+        Assert.Null(DeskPlacement.ScreenTarget(monitors, names, 1));
+        Assert.Null(DeskPlacement.ScreenTarget(monitors, names, 3));
+        Assert.Null(DeskPlacement.ScreenTarget(monitors, names, -1));
+        Assert.Equal("D", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName);
+    }
 }
