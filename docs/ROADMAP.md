@@ -80,6 +80,10 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | Control-port set verified on the 1S + Device page card for brightness and dimmer (until the commit); budget ≤ 30k / ≤ 20k | 2026-11-28 | 8 | 14,624 | 1,417,478 | 10,260 |
 | Connect check + Send setup (`GlassesLink`, `GlassesPictureSetup`, tests, `xrs device check` / `setup`, Device page, docs); budget ≤ 60k / ≤ 40k | 2026-11-28 | 27 | 57,509 | 2,588,226 | 26,479 |
 | Step B user test on the Device page (build, launch, two app closes checked, docs); budget ≤ 20k / ≤ 3k — **over: 37k / 5k**, the app closes were the user | 2026-11-28 | 18 | 37,503 | 1,046,953 | 5,433 |
+| C1 XREAL One EDID 0x4101 in `GlassesCatalog` (+ test, SOURCES, fork review); budget ≤ 40k / ≤ 4k | 2026-11-28 | 5 | 6,970 | 381,258 | 2,085 |
+| C2 capture by device name + retry (`CaptureInterop`, `WorkspaceEngine`, test, docs); budget ≤ 45k / ≤ 8k | 2026-11-28 | 7 | 24,849 | 677,288 | 6,436 |
+| C3 windows back to the desk on stop + off-screen rescue (`DeskPlacement`, `WindowMover`, `DeskWindows`, engine, recovery, tests, docs); budget ≤ 70k / ≤ 15k | 2026-11-28 | 11 | 25,602 | 1,350,870 | 10,462 |
+| C4 Ctrl+Alt+1…6 window to a screen, Ctrl+Alt+0 cursor to the desk (AltGr-safe hook, engine, app, tests, docs); budget ≤ 60k / ≤ 15k — output 82 % over (hook rewrite for AltGr); new input doubled by a cache re-write after the pause for the user's OK | 2026-11-28 | 24 | 162,366 | 2,105,350 | 27,253 |
 
 **E0 Camera feed foundation**
 Built (2026-10-29, `feature/eye-camera-e0`): `EyeFrameFramer`, pooled `EyeFrame`, `XrealEyeCameraSource` (reconnect is left to the caller, like `XrealOneImuSource`) and `.xrcam` (`XrcamWriter`/`XrcamReader`) in `Device.XrealOne`; `xrs camera snapshot | record | live`; tests on synthetic frames (no real room images in the repo); **glasses info**: `ControlWire` + `XrealControlClient` (port 52999, read-only GETs) + `GlassesInfo`/`GlassesCalibration` → `xrs device info` and a **Glasses** card on the app's Device page (software + DSP version, serial number, cameras with field of view, calibration date) — **no update check**.

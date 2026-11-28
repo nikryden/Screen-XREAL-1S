@@ -8,14 +8,14 @@ Porting rule: write it in our code (no second implementation of what we have), c
 | Idea | Fork location | Status here |
 |------|---------------|-------------|
 | Control-port SET (brightness, dimmer, display input, scene) | `OneControlWire.cs`, `OneControlClient.cs` | **Done 2026-11-28** in our `ControlWire`/`XrealControlClient` with an allow list; [verified-hw] 1S |
-| XREAL One EDID `MRG4101` (0x4101), 3840×1080 | `Core/Devices/GlassesCatalog.cs` (one line) | open — fork: [from-source:MIT] seen on a One 2026-10-16 |
-| Capture HMONITOR by GDI device name + retry (WGC `E_INVALIDARG` on a brand-new indirect monitor; top-left point can hit the neighbour) | `Render/Capture/CaptureInterop.MonitorForDevice`, `WorkspaceEngine` (commit `5be8426`) | open — ours: `WorkspaceEngine.cs` uses `MonitorAt(m.X, m.Y)` |
-| Windows on virtual screens go back to the desk on stop; off-screen rescue | `Host/DeskWindows.cs`, `Display/WindowMover.RescueOffScreen`, `WorkspaceRecovery` (`ab69c61`) | open |
+| XREAL One EDID `MRG4101` (0x4101), 3840×1080 | `Core/Devices/GlassesCatalog.cs` (one line) | **Done 2026-11-28** in our `GlassesCatalog` — fork: [from-source:MIT] seen on a One 2026-10-16, not verified here (no One) |
+| Capture HMONITOR by GDI device name + retry (WGC `E_INVALIDARG` on a brand-new indirect monitor; top-left point can hit the neighbour) | `Render/Capture/CaptureInterop.MonitorForDevice`, `WorkspaceEngine` (commit `5be8426`) | **Done 2026-11-28** in our `CaptureInterop.MonitorForDevice` + `WorkspaceEngine.OpenCaptureAsync` (name, else centre point; 5 tries, 0.4 s apart) without the fork's gradient frame; not yet run on the glasses |
+| Windows on virtual screens go back to the desk on stop; off-screen rescue | `Host/DeskWindows.cs`, `Display/WindowMover.RescueOffScreen`, `WorkspaceRecovery` (`ab69c61`) | **Done 2026-11-28** in our `Display.DeskPlacement`, `WindowMover.RescueOffScreen`, `Host.DeskWindows` (stop: windows off the virtual screens to the home monitor before removal, then off-screen rescue; recovery: rescue). App open hook not taken (opt-in feature). Not yet run on the glasses |
 | `IGlassesScene` seam in the presenter | `Render/Scene/IGlassesScene.cs` | only if a second scene is built |
 
 ## New features (optional, decide per item)
 - ~~Connect check + Send setup~~ — **done 2026-11-28** as our `Host.GlassesLink` + `Core.Workspace.GlassesPictureSetup` on `XrealControlClient`; head tracking asks for UltraWide Off at 120 Hz, glasses anchor for the native mode of the glasses' current UltraWide setting (3840×1080 in 32:9), not the fork's 3840×1080 for both.
-- Send active window to screen 1–6 (Ctrl+Alt+1…6), cursor to main screen (Ctrl+Alt+0): `Display/ScreenDesk.cs`, `App/Controls/DeskActions.xaml`, tray (`b0de49d`, `78b8867`).
+- ~~Send active window to screen 1–6 (Ctrl+Alt+1…6), cursor to main screen (Ctrl+Alt+0)~~ — **done 2026-11-28** (C4) as our `Host.ScreenKeys` + app `ScreenKeyHook`: a low-level keyboard hook that only counts the left Alt, so AltGr characters (@ £ $ € } in Swedish) still type; no tray items or desk-actions panel (the tray would be the active window).
 - Hands page + Ctrl+Alt+J + tray item (= our M9 E3 app part): `App/Pages/HandsPage.xaml`, `ViewModels/HandsViewModel.cs` (`f539140`). Adapt, do not copy.
 - App opened from a virtual screen opens there (`App/AppOpenHook.cs`, global WinEvent hook): opt-in only.
 - Glasses-anchor grid of 4–6 screens, width/height/margin sliders, frame styles (`Core/Workspace/AnchorSplit.cs`).

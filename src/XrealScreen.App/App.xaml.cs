@@ -13,6 +13,7 @@ namespace XrealScreen.App;
 public partial class App : Application
 {
     private TrayIcon? _tray;
+    private ScreenKeyHook? _screenKeys;
     private AppApiHandler? _apiHandler;
     private LocalApiServer? _apiServer;
     private bool _exiting;
@@ -77,6 +78,11 @@ public partial class App : Application
                 tray.WorkspaceRunning = Session.IsRunning;
                 tray.SetTooltip(Session.IsRunning ? "XrealScreen — workspace running" : "XrealScreen — workspace stopped");
             }
+
+            if (e.PropertyName == nameof(SessionViewModel.State))
+            {
+                UpdateScreenKeys(dispatcher);
+            }
         };
 
         if (Preferences.EnableLocalApi)
@@ -137,6 +143,8 @@ public partial class App : Application
     public void ExitApp()
     {
         _exiting = true;
+        _screenKeys?.Dispose();
+        _screenKeys = null;
         ShutDownSession();
         _tray?.Dispose();
         _tray = null;
@@ -161,6 +169,31 @@ public partial class App : Application
             _tray?.ShowNotification("XrealScreen is still running", "Open it or start/stop the workspace from the tray icon, or press Ctrl+Alt+W.");
             Preferences.TrayHintShown = true;
             Preferences.Save();
+        }
+    }
+
+    /// <summary>Ctrl+Alt+1…6 / Ctrl+Alt+0 only while the workspace runs and the app is not exiting.</summary>
+    private void UpdateScreenKeys(DispatcherQueue dispatcher)
+    {
+        int count = Session.IsRunning && !_exiting ? Session.VirtualScreenCount : 0;
+        if (count == 0)
+        {
+            _screenKeys?.Dispose();
+            _screenKeys = null;
+            return;
+        }
+
+        if (_screenKeys is not null)
+        {
+            _screenKeys.ScreenCount = count;
+            return;
+        }
+
+        _screenKeys = new ScreenKeyHook(count);
+        _screenKeys.Pressed += number => dispatcher.TryEnqueue(() => Session.OnScreenKey(number));
+        if (!_screenKeys.Installed)
+        {
+            Session.LogMessage("Ctrl+Alt+0…6 not available: Windows refused the keyboard hook");
         }
     }
 
