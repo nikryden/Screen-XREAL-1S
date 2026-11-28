@@ -40,7 +40,7 @@
 ## Next steps
 **START HERE (fresh session, 2026-11-28 handoff).** PRs for control port + connect check are merged. Branch `feature/fork-small-ports` (step C, all four fork ports) is pushed, PR not opened yet (https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/fork-small-ports): C1 One EDID, C2 capture by device name + retry, C3 windows back to the desk, C4 screen hotkeys — all built and unit-tested, **not yet run on the glasses**.
 - A. **Done 2026-11-28** — re-test passed (maximized window move, Ctrl+Alt+0 middle screen, repeated starts, AltGr++ during App head tracking). **User:** open + merge the PR https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/fork-small-ports
-- B0. **BLOCKER for hand control — Eye feed silent on firmware 2.1.0 [verified-hw 2026-11-28]:** port 52997 accepts but sends 0 bytes, also after a replug with Gesture Control off; no UVC device in Windows (`docs/findings/xreal-eye-camera.md`). Next: (1) user looks in the OSD 2.0 menu for any Eye/camera/privacy setting and checks whether the Eye works in XREAL's own software; (2) research lead: a third-party Android tool reads the 1S Eye over UVC + HEVC — legal-security-reviewer checks its licence before anyone reads its code (facts only unless MIT); (3) downgrade not possible from here.
+- B0. **Eye: grayscale feed (52997) silent on firmware 2.1.0, colour camera works [verified-hw 2026-11-28]:** start with 0x2781 on 52999, HEVC 1280×720 on 52995, stop 0x2782 (`docs/findings/xreal-eye-camera.md`). Plan: hand control on the colour camera — `XrealRgbCameraSource` (Device), HEVC → gray via Media Foundation (needs the HEVC Video Extension), engine takes any frame source, calibration for 1280×720; ADR-0016 update. Never use port 50180 (shell on the glasses).
 - B. **User (Hands page, glasses on, Gesture Control off, no workspace):** Hands → Calibrate (5 green dots in the glasses, Esc cancels) → pointer follows the hand, pinch clicks; Ctrl+Alt+J off/on (status says camera off/on); tray → Hand control check mark; then start a Glasses anchor workspace while it runs (restart message, pointer on the virtual screens; calibrate again if off). `xrs hands control --calibrate` still works.
 - Next: the rest of E3 (camera preview, ship the models with the app, off = 0 % CPU check), then the optional list in `docs/findings/fork-nielsver-review.md`.
 - **Presenter hotkeys AltGr-safe (2026-11-28, same branch):** Ctrl+Alt+R / Q / Plus / Minus now go through a left-Alt-only keyboard hook on the presenter's window thread (`Render.Presenter.PresenterKeys`), so AltGr++ (`\` in Swedish) and AltGr+Q (`@` in German) type again; `RegisterHotKey` only as a fallback and for the numpad keys. [verified-hw] user 2026-11-28: AltGr++ types `\` during App head tracking, Ctrl+Alt+Plus/Minus still change the distance.
@@ -61,7 +61,7 @@ Older steps:
    4. E3 app part: Hands page (on/off, calibrate, click mode, preview), tray item, Ctrl+Alt+J, camera-in-use indicator, Gesture Control warning; check "off = socket closed, 0 % CPU"; end-to-end latency. Then E4 keyboard (sv + en) → E10 → E5–E9; E1 rest (Anchor on, head moved). Log tokens per step.
 
 ## Blockers
-- Eye camera feed: 0 bytes on 52997 since firmware 2.1.0 (blocks M9 hand control tests; step B0).
+- Eye grayscale feed: 0 bytes on 52997 since firmware 2.1.0; hand control must move to the colour camera (step B0).
 
 ## Open questions / known gaps
 - virtual-display-rs is installed on this PC by VertoXR (self-signed); distribution/signing for other PCs → M7 (ADR-0008).
