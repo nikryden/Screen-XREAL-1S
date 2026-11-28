@@ -95,7 +95,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         int gap = (int)Math.Round(AnchorGapPixels);
         GlassesSignal = XrealScreen.Host.GlassesSignal.Describe(count, gap, AnchorAspect);
 
-        var current = XrealScreen.Host.GlassesSignal.CurrentResolution();
+        var current = XrealScreen.Host.GlassesSignal.NativeResolution();
         AnchorCanvasIsExample = current is not { } r || !XrealScreen.Core.Workspace.AnchorSplit.IsUltrawideSignal(r);
         AnchorCanvas = AnchorCanvasIsExample ? new XrealScreen.Core.Workspace.Resolution(3840, 1080) : current!.Value;
         AnchorRects = XrealScreen.Core.Workspace.AnchorSplit.Split(AnchorCanvas, count, gap, AnchorAspect);

@@ -62,4 +62,22 @@ public class GlassesPictureSetupTests
         var modes = new List<DisplayMode> { new(new Resolution(1920, 1200), 120, 16), new(new Resolution(1920, 1200), 90, 32) };
         Assert.Equal(32, GlassesPictureSetup.Choose(false, modes).Mode!.Value.BitsPerPixel);
     }
+
+    [Fact]
+    public void NativeResolution_IsTheLargestMode_NotTheCurrentOne()
+    {
+        // 1S on software 2.1.0 in 32:9, Windows running it at 2048×1080 ([verified-hw] 2026-11-28).
+        var modes = Modes((3840, 1080, [60]), (2048, 1080, [60]), (1920, 1080, [60, 59]));
+        Assert.Equal(new Resolution(3840, 1080), GlassesPictureSetup.NativeResolution(modes));
+        Assert.True(AnchorSplit.IsUltrawideSignal(GlassesPictureSetup.NativeResolution(modes)!.Value));
+        Assert.False(AnchorSplit.IsUltrawideSignal(new Resolution(2048, 1080)));
+        Assert.Equal(new Resolution(3840, 1080), GlassesPictureSetup.Choose(true, modes).Mode!.Value.Resolution);
+    }
+
+    [Fact]
+    public void NativeResolution_UltraWideOff_AndNoModes()
+    {
+        Assert.Equal(new Resolution(1920, 1200), GlassesPictureSetup.NativeResolution(UltraWideOff));
+        Assert.Null(GlassesPictureSetup.NativeResolution([]));
+    }
 }

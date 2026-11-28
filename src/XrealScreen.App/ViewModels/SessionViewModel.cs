@@ -97,7 +97,7 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
     /// <summary>Why the chosen workspace type cannot use the glasses' current mode, or null when it can (or no glasses are found).</summary>
     private string? GlassesModeProblem()
     {
-        if (!_workspace.IsGlassesAnchor || GlassesSignal.CurrentResolution() is not { } r || AnchorSplit.IsUltrawideSignal(r))
+        if (!_workspace.IsGlassesAnchor || GlassesSignal.NativeResolution() is not { } r || AnchorSplit.IsUltrawideSignal(r))
         {
             return null;
         }
