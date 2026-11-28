@@ -317,6 +317,10 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f) };
+
+            // declared after the device and scene, so disposed before them: a capture must not copy a frame into a
+            // disposed scene (NullReferenceException in ScreenSurface.Update on stop, user 2026-11-28)
+            using var stopCaptures = new CaptureStopper(captures);
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
             for (int i = 0; i < virtuals.Count; i++)
             {
@@ -477,6 +481,10 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             Info($"GPU: {gd.AdapterName}");
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0.02f, 0.02f, 0.03f, 1f) };
+
+            // declared after the device and scene, so disposed before them: a capture must not copy a frame into a
+            // disposed scene (NullReferenceException in ScreenSurface.Update on stop, user 2026-11-28)
+            using var stopCaptures = new CaptureStopper(captures);
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
             for (int i = 0; i < virtuals.Count; i++)
             {
@@ -811,6 +819,18 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception)
         {
             Info($"cleanup incomplete: {ex.Message} — run `xrs vdd clear` / `xrs display restore`.");
+        }
+    }
+}
+
+/// <summary>Disposes the captures when it goes out of scope (MonitorCapture.Dispose is idempotent).</summary>
+internal sealed class CaptureStopper(List<MonitorCapture> captures) : IDisposable
+{
+    public void Dispose()
+    {
+        foreach (var capture in captures)
+        {
+            capture.Dispose();
         }
     }
 }
