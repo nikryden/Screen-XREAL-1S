@@ -102,7 +102,42 @@ internal static class DeviceCommands
         var device = new Command("device", "Information read from, and a few settings sent to, the connected glasses.");
         device.Subcommands.Add(info);
         device.Subcommands.Add(set);
+        device.Subcommands.Add(CreateLinkCommand("check", "Connect check: picture, USB network, ports, glasses identity, IMU rate.", sendSetup: false, host));
+        device.Subcommands.Add(CreateLinkCommand("setup", "Send setup: the picture mode the workspace type wants, one picture and buttons enabled. Not while a workspace runs.", sendSetup: true, host));
         return device;
+    }
+
+    private static Command CreateLinkCommand(string name, string description, bool sendSetup, Option<string> host)
+    {
+        var workspace = new Option<string>("--workspace") { Description = "anchor (glasses anchor) or head (app head tracking). Default: the type saved in the app's settings." };
+        workspace.AcceptOnlyFromAmong("anchor", "head");
+        var command = new Command(name, description) { workspace, host };
+        command.SetAction(async (parse, ct) =>
+        {
+            bool anchor = parse.GetValue(workspace) is { } w
+                ? w == "anchor"
+                : new XrealScreen.Host.WorkspaceSettingsStore().Load().Kind == XrealScreen.Host.WorkspaceKind.GlassesAnchor;
+            var options = new XrealScreen.Host.GlassesLinkOptions { Endpoints = OneEndpoints.Default with { Host = parse.GetValue(host)! } };
+            Console.WriteLine($"Workspace type: {(anchor ? "glasses anchor" : "app head tracking")}");
+            var report = sendSetup
+                ? await XrealScreen.Host.GlassesLink.SendSetupAsync(anchor, options, ct).ConfigureAwait(false)
+                : await XrealScreen.Host.GlassesLink.CheckAsync(anchor, options, ct).ConfigureAwait(false);
+            foreach (var item in report.Items)
+            {
+                string mark = item.State switch
+                {
+                    XrealScreen.Host.GlassesCheckState.Ok => "ok  ",
+                    XrealScreen.Host.GlassesCheckState.Warning => "warn",
+                    XrealScreen.Host.GlassesCheckState.Failed => "FAIL",
+                    _ => "info",
+                };
+                Console.WriteLine($"  [{mark}] {item.Name,-20} {item.Detail}");
+            }
+
+            Console.WriteLine($"RESULT: {report.Title}");
+            return report.Picture && report.DataLink ? 0 : 2;
+        });
+        return command;
     }
 
     private static void PrintCamera(string name, CameraCalibration? camera) =>
