@@ -26,7 +26,8 @@ public static class DeskPlacement
 
     /// <summary>
     /// Target of the screen hotkeys: 1…n = that virtual screen (<paramref name="virtualGdiNames"/> in screen order,
-    /// empty for one that is not attached), 0 = the home desk monitor. Null when there is no such monitor.
+    /// empty for one that is not attached), 0 = the middle attached screen (straight ahead in the glasses; the left
+    /// of the two middle ones for an even count; user's choice 2026-11-28). Null when there is no such monitor.
     /// Idea from the fork nielsver/XrealScreen (Display/ScreenDesk.cs); our own code.
     /// </summary>
     public static DisplayMonitor? ScreenTarget(IReadOnlyList<DisplayMonitor> monitors, IReadOnlyList<string> virtualGdiNames, int number)
@@ -35,7 +36,10 @@ public static class DeskPlacement
         ArgumentNullException.ThrowIfNull(virtualGdiNames);
         if (number == 0)
         {
-            return HomeMonitor(monitors, virtualGdiNames.Where(n => n.Length > 0).ToList());
+            var attached = virtualGdiNames.Where(n => n.Length > 0).ToList();
+            return attached.Count == 0
+                ? null
+                : monitors.FirstOrDefault(m => string.Equals(m.GdiDeviceName, attached[(attached.Count - 1) / 2], StringComparison.OrdinalIgnoreCase));
         }
 
         if (number < 1 || number > virtualGdiNames.Count || virtualGdiNames[number - 1].Length == 0)

@@ -111,11 +111,11 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         return names.Length == 0 ? null : DeskWindows.SendForegroundTo(ActiveMonitors(), names, number);
     }
 
-    /// <summary>Ctrl+Alt+0: moves the mouse cursor to the centre of the desk monitor.</summary>
-    public bool MoveCursorToDesk()
+    /// <summary>Ctrl+Alt+0: moves the mouse cursor to the centre of the middle virtual screen.</summary>
+    public bool MoveCursorToGlasses()
     {
         var names = _screenNames;
-        return names.Length > 0 && DeskWindows.CursorToDesk(ActiveMonitors(), names);
+        return names.Length > 0 && DeskWindows.CursorToGlasses(ActiveMonitors(), names);
     }
 
     private static IReadOnlyList<DisplayMonitor> ActiveMonitors()

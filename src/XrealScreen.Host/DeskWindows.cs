@@ -40,10 +40,10 @@ internal static class DeskWindows
             ? WindowMover.MoveForegroundWindow(DeskPlacement.Bounds(target))
             : null;
 
-    /// <summary>Ctrl+Alt+0: puts the cursor in the centre of the home desk monitor.</summary>
-    public static bool CursorToDesk(IReadOnlyList<DisplayMonitor> monitors, IReadOnlyList<string> virtualGdiNames) =>
-        DeskPlacement.ScreenTarget(monitors, virtualGdiNames, 0) is { } home
-        && WindowMover.CenterCursorOn(DeskPlacement.Bounds(home));
+    /// <summary>Ctrl+Alt+0: puts the cursor in the centre of the middle virtual screen (back into the glasses).</summary>
+    public static bool CursorToGlasses(IReadOnlyList<DisplayMonitor> monitors, IReadOnlyList<string> virtualGdiNames) =>
+        DeskPlacement.ScreenTarget(monitors, virtualGdiNames, 0) is { } middle
+        && WindowMover.CenterCursorOn(DeskPlacement.Bounds(middle));
 
     /// <summary>After the layout is restored: parks windows whose centre is on no monitor onto the home monitor.</summary>
     public static int RescueStrays(IReadOnlyList<DisplayMonitor> monitors)

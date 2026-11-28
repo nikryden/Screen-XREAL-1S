@@ -28,7 +28,7 @@ public sealed unsafe partial class ScreenKeyHook : IDisposable
         _ready.Wait(TimeSpan.FromSeconds(2));
     }
 
-    /// <summary>0 = cursor to the desk, 1…6 = send the active window to that screen. Raised on the hook thread.</summary>
+    /// <summary>0 = cursor to the middle virtual screen, 1…6 = send the active window to that screen. Raised on the hook thread.</summary>
     public event Action<int>? Pressed;
 
     /// <summary>False when Windows refused the hook.</summary>
