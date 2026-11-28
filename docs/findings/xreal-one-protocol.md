@@ -55,8 +55,8 @@ XREAL's updater (https://www.xreal.com/ota/) shows the full firmware as `15.1.03
 
 ## Control features (one-xr reports) [from-source:MIT], all [hypothesis] for 1S
 - `zeroView()` / recalibrate (recenter)
-- brightness, dimmer (electrochromic)
-- scene / input mode
+- brightness `0x271C` (0–9), dimmer `0x2727` (0 clear, 1 middle, 2 dark): SET body `1A <len> [08 <varint>]`, reply `22 00` or `22 02 08 <status>` (0 = accepted). [verified-hw] 1S 2026-11-28 with `xrs device set`: brightness 3 darker, 9 brighter; dimmer 2 darkens the lenses, 0 clears them; control port still answered afterwards.
+- scene mode `0x2829` (0 = buttons enabled), display input mode `0x2822` (0 = one picture, not side-by-side stereo): same SET format; only value 0 is allowed in our client. [verified-hw] 1S 2026-11-28: value 0 accepted, no visible change (the glasses were already in that state), control port still answered. What other values do is not tested.
 - key events (see `XREALKeyType` in `xreal-sdk.md`)
 - device id / firmware version
 
@@ -72,6 +72,7 @@ XREAL's updater (https://www.xreal.com/ota/) shows the full firmware as `15.1.03
 - wheaney/XRLinuxDriver — GPL-3.0, facts only.
 - MSmithDev/AirAPI_Windows — GPL-3.0, Air HID; facts only.
 - ar-drivers-rs — MIT, Air HID; reference for later Air support.
+- dripster82/ar_workspace_manager_for_xreal (macOS) — PolyForm Noncommercial (not compatible with our MIT code: facts only); vendors thejackimonster's xrealAir SDK (MIT). Read 2026-11-28 for a UltraWide command: **none found for the One series**. It has no control-port (52999) client and says in its own code that the One series' onboard mode (Anchor/Wide/Follow) cannot be read from the host, so it guesses from the 3840×1080 resolution, as we do. The only display-mode command is the **Air** MCU over HID (read 0x07 / write 0x08; values 1920×1080 at 60/72/90/120 Hz and 3840×1080 SBS 3D at 60/72/90 Hz) [from-source:MIT]. On Air that is SBS 3D, not the 1S's UltraWide; whether the 1S's unexplored vendor HID `MI_00` speaks the same MCU protocol is [hypothesis] and would need a user-approved probe (unknown commands can hang the glasses, see 0x2711).
 
 ## M1 verification checklist
 - [x] NCM adapter present with 1S; PC gets `169.254.2.10`

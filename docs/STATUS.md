@@ -3,7 +3,7 @@
 > Read this first. Update it at the end of every task (see skill `docs-handoff`).
 
 ## Current
-- **Milestone:** M4/M5 (workspace in the app) — **mostly done**; M6 started (crash-safe restore). Last updated 2026-10-12.
+- **Milestone:** M4/M5 (workspace in the app) — **mostly done**; M6 started (crash-safe restore); M9 Eye/hand control in progress; ideas from the fork nielsver/XrealScreen being ported (control port first). Last updated 2026-11-28.
 - The app is usable end to end: Start menu → **XrealScreen** → Home → **Start workspace**.
 
 ## Done
@@ -30,9 +30,17 @@
 - **XREAL Eye (M9, 2026-10-29):** the 1S streams the Eye's 8-bit grayscale 512×378 feed (60 fps with the glasses' Gesture Control on, 15 fps with it off; hand control is built for 15 fps, 60 fps without Gesture Control is research step E10) on TCP 52997 without vendor software; MediaPipe hand tracking finds the hand in 96–100 % of frames after a 3×3 blur (`docs/findings/xreal-eye-camera.md`). Plan: ROADMAP **M9**, ADR-0016 **Accepted**. Colour camera: no webcam interface; started by RPCs on the glasses' gRPC server (port 50051, `Frames/StartStreaming` exists, request format unknown) → research step E9, not for hand tracking.
 - **M9 E0 camera feed + glasses info (2026-10-29, `feature/eye-camera-e0`):** `XrealEyeCameraSource`/`EyeFrameFramer`/`.xrcam`, `XrealControlClient` + `GlassesInfo` (software/DSP version, serial, camera calibration), `xrs camera snapshot|record|live`, `xrs device info`, Glasses card on the Device page (no update check). [verified-hw] `xrs device info` and `xrs camera snapshot` on the 1S; app card not yet seen by the user.
 - **M9 E3 hand control in `xrs` (2026-11-01, `feature/hand-tracking-e2`):** `xrs hands control | targets` — the hand moves the pointer on the glasses, click by pinch or dwell (1.2 s), 5-point calibration (dwell only, bad fits rejected), precision zone, repeat guard, camera reconnect, target window with camera inset + skeleton. 8 target tests with the user: always 10/10 hit, but 5–27 misses per run (exit criterion ≤ 1 not met). Details + causes: ROADMAP M9 E3.
-- 235/235 tests.
+- **Control-port set commands (2026-11-28, `feature/control-port-set`):** `XrealControlClient` sends brightness (0–9), dimmer (0–2), one picture (display input 0) and buttons enabled (scene 0); only the four `ControlSetting`s can be sent, values are checked before sending, a non-zero status throws; `xrs device set <setting> <value>`. Ids from one-xr [from-source:MIT]; [verified-hw] on the 1S 2026-11-28 (brightness and dimmer visibly change; scene 0 and display-input 0 accepted, no visible change because the glasses were already in that state). Idea from the fork nielsver/XrealScreen; our own client, not its `OneControlClient`. Device tests 36/36. Device page card **Brightness and dimmer** (slider 0–9, only the latest value is sent while dragging; Clear / Middle / Dark): builds, not yet used by the user.
+- **Connect check + Send setup (2026-11-28, `feature/glasses-connect-check`, stacked on `feature/control-port-set`):** `Host.GlassesLink` — checklist of picture (Windows monitor + mode), USB network, the four ports (in parallel), glasses identity (serial + software over the control port), IMU rate (0.5 s sample, skipped while a workspace or head look runs) and the glasses-menu settings for the workspace type; Send setup also sets the picture mode from `Core.Workspace.GlassesPictureSetup` (head tracking: UltraWide Off, largest mode at the highest rate = 1920×1200 @ 120 Hz on the 1S; glasses anchor: the native mode of the glasses' current UltraWide setting, e.g. 3840×1080 in 32:9; the OSD setting itself is not on the USB link, so a wrong one is reported, not changed) and sends one picture + buttons enabled. `xrs device check|setup [--workspace anchor|head]` (default: the saved workspace type). Device page: **Check connection** + **Send setup** (refused while a workspace or head look runs) with the checklist; the Home pages keep using Check connection. [verified-hw] `xrs device check` and `xrs device setup --workspace head` on the 1S (90 → 120 Hz sent and confirmed); Device page [verified-hw] by the user 2026-11-28 on software 2.1.0 (Check connection with both workspace types, Send setup with the workspace stopped, refused while it runs). Idea from the fork, our own code.
+- 251/251 tests.
 
 ## Next steps
+**START HERE (fresh session, 2026-11-28 handoff).** Branch `feature/control-port-set` is pushed, PR not opened yet (https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/control-port-set). `feature/glasses-connect-check` (step B, done and verified on the glasses) is stacked on it: merge the control-port PR first, then open its PR against `main`. Fork review and what is left to port: `docs/findings/fork-nielsver-review.md`.
+- A. **User:** start the app → Device → Brightness and dimmer: drag the slider (glasses follow without lag?), Clear / Middle / Dark (Middle untested). Then open and merge the PR.
+- C. **Small fork ports**, one commit each: XREAL One EDID 0x4101 in `GlassesCatalog`; capture by device name + retry in `WorkspaceEngine`; windows back to the desk on stop (`DeskWindows`); Ctrl+Alt+1…6 / Ctrl+Alt+0.
+- **Token rules (user, 2026-11-28):** give a budget per step (new input / output) before starting, measure with `tools/Get-ClaudeTokenUsage.ps1 -Since <UTC start> -Session <id>` after each step, stop and ask if a step goes > 50 % over, add a row to the ROADMAP token log. Read the fork only for the file named in the step; build only the projects touched (App only when the app is not running); one-line replies per step.
+
+Older steps:
 0. **Website deploy (user):** add the GitHub secrets `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, `FTP_DIR` (`web/README.md`), merge the website PR (or Actions → Website → Run workflow), then check https://xrealscreen.timeonline.se in a browser (HTTPS certificate, CSP headers, `/sv/`, 404). Update the download text once the first GitHub release exists.
 1. MSI install test (admin): `msiexec /i artifacts\msi\XrealScreen-0.1.0-x64.msi /l*v install.log` → Start menu entry (two "XrealScreen" entries while the dev MSIX is registered), app starts, tray icon, Settings → Start with Windows (HKCU Run value + sign-in start in tray), workspace in the glasses, Repair, uninstall (Run value gone). Then the driver page in Windows Sandbox or a spare PC (fresh install: certificate + device + driver; uninstall removes them). Payload trimming (Windows App SDK AI components). Signing later (ADR-0013).
 2. Store: reserve the name in Partner Center, fill `installer\store\StoreIdentity.json`, run `Build-StorePackage.ps1 -RunWack` (admin), privacy policy URL https://xrealscreen.timeonline.se/privacy.html (live after the website deploy), submit. Driver for Store users: EV certificate + attestation signing, then a GitHub release with `XrealScreen-Driver.zip` (the app links to releases/latest). Check the driver-missing banner on a PC without the driver (Sandbox).
@@ -53,28 +61,23 @@
 - virtual-display-rs is installed on this PC by VertoXR (self-signed); distribution/signing for other PCs → M7 (ADR-0008).
 - In App head tracking, partial axis modes (YawRoll/YawPitch) can cause motion sickness; Full felt best; lag is now "a little" (2026-09-27). Glasses anchor avoids this.
 - `missed` frame counter in presenter stats is noisy; p99 frame time is the reliable number.
-- Control port 52999 not implemented (glasses-side recenter/UltraWide switching from the app would need it).
+- Control port 52999: GETs for glasses info and four allowed SETs (`ControlSetting`). No recenter or UltraWide switch yet. A blind GET of an unknown id is unsafe (0x2711 stops the control service until a replug).
 - Real lean tracking needs the Eye camera or the glasses' own 6DoF pose (ROADMAP M9 E1/E7).
 
 ## Last hardware verification
 - **2026-09-26 · XREAL 1S · PID 0x043E · fw 15.01.03.522** — NCM link, ports, IMU framing/units/axes, live tracking in app. Details: `docs/findings/xreal-one-protocol.md`, `docs/findings/xreal-1s-hardware.md`.
 - **2026-09-27 · XREAL 1S · fw 15.01.03.522** — App head tracking lag A/B (latch/prediction) and nod A/B (tilt-correction rate gate); nod IMU fixture recorded.
 - **2026-10-29 · XREAL 1S + Eye · firmware 15.1.03.603_20260914_15.A.01.097_20250430_1.9.1.20260914175625** (XREAL OTA page; software + DSP also read over port 52999) — Eye feed on TCP 52997 decoded (8-bit 512×378; 60 fps with Gesture Control on, 15 fps off); hand tracking test with the user (spoken steps). Details: `docs/findings/xreal-eye-camera.md`.
+- **2026-11-28 · XREAL 1S · firmware as 2026-10-29 (software 1.9.1.20260914175625, DSP 15.A.01.097_20250430 read over port 52999)** — control-port SETs with `xrs device set`: brightness 3/9 and dimmer 2/0 visibly change; scene 0 and display-input 0 accepted with no visible change; `xrs device info` still answers afterwards.
+- **2026-11-28 · XREAL 1S · firmware update by the user: software 2.1.0.20261111160643, DSP 15.A.01.103_20260710** (adds OSD 2.0, Movie/Reading display modes, Side View with 8 positions, Auto Transparency & Side View) — read-only re-check: `xrs device info` answers (calibration unchanged), `xrs device check` all ports open + IMU ≈ 960 Hz, UltraWide Off mode list unchanged (1920×1200 at 60/90/120 Hz). Not yet re-checked: the Eye feed, UltraWide mode lists, both workspaces in the glasses, and the OSD menu path to UltraWide.
+- **2026-11-28 · XREAL 1S · software 2.1.0.20261111160643** — app Device page with the user: Check connection with Glasses anchor and App head tracking, Send setup with the workspace stopped (works, so the control-port SETs still work on 2.1.0), refused while the workspace runs.
+- **2026-11-28 · XREAL 1S · firmware as 2026-10-29** — `xrs device check` (picture, NCM, 4 ports, identity, IMU ≈ 950 Hz) and `xrs device setup --workspace head` (1920×1200 90 → 120 Hz confirmed, one picture + buttons enabled accepted).
 - **2026-11-01 · XREAL 1S + Eye · firmware as 2026-10-29** — E3 hand control target tests (8 runs, spoken guide): 10/10 targets of 40 px each run, 5–27 misses; Eye feed 15 fps, camera mean 76 (morning) / 65 (evening).
 - **2026-09-26/27 · XREAL 1S · fw 15.01.03.522** — both workspace types in the glasses with the user: anchor split 2×/3× screens with gap in 32:9 and 21:9, UltraWide auto-restart, app head tracking comfort A/B, mouse, crash recovery.
 
 ## Session log
 | Date | Agent | Summary |
 |------|-------|---------|
-| 2026-10-10 | Claude | Head look worked in Skyrim; games on the glasses: glasses primary while head look runs (crash-safe), Ctrl+Alt+G moves the active window. |
-| 2026-10-10 | Claude | `xrs imu mouse` waits for and reconnects to the glasses' IMU instead of exiting on a connect timeout. |
-| 2026-10-10 | Claude | Games page in the app for head look; loop moved to `HeadLookEngine` (shared with `xrs imu mouse`). |
-| 2026-10-10 | Claude | Developer SDK (XrealScreen.Sdk) + local API (JSON-RPC over a named pipe, Contracts, Sdk.Client), docs/sdk, samples, NuGet packing, 48 new tests (ADR-0012). |
-| 2026-10-11 | Claude | Microsoft Store packaging: Build-StorePackage.ps1 (unsigned x64+ARM64 bundle), driver-missing detection + Get the driver link, standalone driver zip script, ADR-0005 update. |
-| 2026-10-11 | Claude | MSI with FalkForge (ADR-0013): unpackaged app + Run-key autostart, `xrs driver` (C# driver setup), installer/msi + Build-Msi.ps1. |
-| 2026-10-11 | Claude | NuGet publishing prep: package README links made absolute, IDs checked free on nuget.org; push steps for the user in Next steps. |
-| 2026-10-12 | Claude | App: navigation pane resizable by dragging its edge (collapses to icons below 160 px, reopens at the last width; saved in app.json). |
-| 2026-10-12 | Claude | App looks (ADR-0014): Classic / Lens / Instrument / Stage (default) picked in Settings and switched live; Stage monitor view on Home and Screens. |
 | 2026-10-25 | Claude | Website (ADR-0015): static `web/` site in English + Swedish, privacy policy, `.htaccess`, link checker, FTPS deploy workflow. |
 | 2026-10-29 | Claude | XREAL Eye: feed on 52997 decoded, hand tracking test with the user; finding, ADR-0016 (Proposed), ROADMAP M9 plan. |
 | 2026-10-29 | Claude | M9 plan: colour camera research (E9), firmware + calibration over port 52999, keyboard languages (sv/en data files), glasses info panel, token log + `tools/Get-ClaudeTokenUsage.ps1`. |
@@ -84,4 +87,7 @@
 | 2026-10-31 | Claude | E10 read-only probe (0x2711 hangs control service; 52996 = 90 Hz timing; Gesture Control ON stops feed); XREAL SDK C#/Unity read as reference → `xreal-sdk-reference.md`, grayscale Blend Mode + reprojection ideas in plan. |
 | 2026-10-31 | Claude | M9 E2: hand tracking engine (MediaPipe on ONNX Runtime) in XrealScreen.Vision, xrs hands eval/live, model conversion script; live pinch test with spoken count → thresholds 0.25/0.45 + 150 ms release. |
 | 2026-11-01 | Claude | M9 E3: hand control in xrs (calibration, pinch/dwell click, precision zone, camera reconnect, target test window); 8 target tests with the user, ≤ 1 miss not reached yet. |
+| 2026-11-28 | Claude | Fork nielsver/XrealScreen reviewed for ideas; control-port set commands (brightness, dimmer, one picture, buttons) in our client with an allow list, tests, `xrs device set`; verified on the 1S; Device page card for brightness and dimmer; handoff + fork review finding. |
+| 2026-11-28 | Claude | Step B: connect check + Send setup (`GlassesLink`, `GlassesPictureSetup`) on our control client, `xrs device check` / `setup`, Device page checklist; verified with xrs on the 1S. |
+| 2026-11-28 | Claude | Step B user test: Device page Check connection (both workspace types) and Send setup verified on the 1S with software 2.1.0. |
 | 2026-11-28 | Claude | Instrument look: Field map clips screens to the ±90° field (cut side drawn open), head line stays at the edge; `images/look-instrument.png` retaken. |
