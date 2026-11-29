@@ -80,7 +80,7 @@
           </ul>
         </nav>
         <div class="prose">
-          <p><em>Senast uppdaterad: 25 oktober 2026</em></p>
+          <p><em>Senast uppdaterad: 29 november 2026</em></p>
 
           <h2 id="app">XrealScreen-appen</h2>
           <ul>
@@ -88,6 +88,7 @@
             <li><strong>Ingen internetanslutning.</strong> Appen kontaktar ingen server. Den enda webblänken i appen är en knapp som öppnar drivrutinens nedladdningssida på GitHub i din webbläsare, och bara när du väljer den.</li>
             <li><strong>Glasögonens data stannar lokalt.</strong> Huvudrörelserna från glasögonen kommer via glasögonens egen USB-länk (adressen 169.254.2.1, som bara finns mellan datorn och glasögonen). De används direkt och spelas inte in.</li>
             <li><strong>Skärminspelningen stannar lokalt.</strong> För att visa de virtuella skärmarna i glasögonen spelar appen in dem med Windows skärminspelning. Bilderna går direkt till grafikkortet och sparas eller skickas aldrig. Windows visar när inspelning pågår.</li>
+            <li><strong>Kamerabilderna stannar lokalt.</strong> Handstyrningen (valfri, avstängd från början) använder kameran i XREAL Eye. Bilderna kommer via glasögonens USB-länk, analyseras i minnet för att hitta din hand och sparas eller skickas aldrig. Kameran är bara igång medan handstyrningen är på.</li>
             <li><strong>Lokalt API.</strong> Det valfria utvecklar-API:et är en named pipe som bara din egen Windows-användare kan öppna. Det går inte att nå från nätverket eller från webbsidor. Du kan stänga av det under Settings → Developers.</li>
           </ul>
 
@@ -99,6 +100,7 @@
               <tbody>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\settings.json</code>, <code>app.json</code></td><td>Dina inställningar för arbetsytan och appen</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\workspaces\</code></td><td>Arbetsytor du har sparat</td></tr>
+                <tr><td><code>%LOCALAPPDATA%\XrealScreen\hand-calibration.json</code></td><td>Din kalibrering för handstyrningen: några tal som kopplar kameran till skärmen och när den gjordes, ingen bild</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\topology-snapshot.json</code></td><td>Din skärmlayout medan en arbetsyta körs, så att den kan återställas efter en krasch</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\crash.log</code></td><td>Tekniska feldetaljer, bara om appen kraschar. Filen stannar på din dator om du inte själv väljer att skicka den till oss.</td></tr>
                 <tr><td><code>Bilder\XrealScreen\</code></td><td>Skärmbilder av glasögonen, bara när du tar en</td></tr>

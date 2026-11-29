@@ -80,7 +80,7 @@
           </ul>
         </nav>
         <div class="prose">
-          <p><em>Last updated: 25 October 2026</em></p>
+          <p><em>Last updated: 29 November 2026</em></p>
 
           <h2 id="app">The XrealScreen app</h2>
           <ul>
@@ -88,6 +88,7 @@
             <li><strong>No internet connection.</strong> The app doesn't contact any server. The only web link in it is a button that opens the driver download page on GitHub in your browser, and only when you select it.</li>
             <li><strong>Glasses data stays local.</strong> Head-tracking data from the glasses arrives over the glasses' own USB link (the address 169.254.2.1, which exists only between your PC and the glasses). It is used live and isn't recorded.</li>
             <li><strong>Screen capture stays local.</strong> To show the virtual monitors in the glasses, the app captures them with Windows screen capture. The images go straight to the graphics card and are never saved or sent. Windows shows that capture is active.</li>
+            <li><strong>Camera pictures stay local.</strong> Hand control (optional, off by default) uses the camera of the XREAL Eye. Its pictures arrive over the glasses' USB link, are analysed in memory to find your hand, and are never saved or sent. The camera runs only while hand control is on.</li>
             <li><strong>Local API.</strong> The optional developer API is a named pipe that only your own Windows user can open. It isn't reachable from the network or from web pages. You can switch it off under Settings → Developers.</li>
           </ul>
 
@@ -99,6 +100,7 @@
               <tbody>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\settings.json</code>, <code>app.json</code></td><td>Your workspace and app settings</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\workspaces\</code></td><td>Workspaces you saved</td></tr>
+                <tr><td><code>%LOCALAPPDATA%\XrealScreen\hand-calibration.json</code></td><td>Your hand control calibration: a few numbers that map the camera to the screen, and when it was made; no picture</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\topology-snapshot.json</code></td><td>Your monitor layout while a workspace runs, so it can be restored after a crash</td></tr>
                 <tr><td><code>%LOCALAPPDATA%\XrealScreen\crash.log</code></td><td>Technical error details, only if the app crashes. It stays on your PC unless you choose to send it to us.</td></tr>
                 <tr><td><code>Pictures\XrealScreen\</code></td><td>Glasses screenshots, only when you take one</td></tr>

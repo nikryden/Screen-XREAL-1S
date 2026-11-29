@@ -98,6 +98,7 @@ Older steps:
 | 2026-11-28 | Claude | Step B user test: Device page Check connection (both workspace types) and Send setup verified on the 1S with software 2.1.0. |
 | 2026-11-28 | Claude | Instrument look: Field map clips screens to the ±90° field (cut side drawn open), head line stays at the edge; `images/look-instrument.png` retaken. |
 | 2026-11-28 | Claude | Fork port C4: Ctrl+Alt+1…6 active window to a virtual screen, Ctrl+Alt+0 cursor to the desk (AltGr-safe keyboard hook); tests 288/288. |
+| 2026-11-29 | Claude | README + website (en/sv): screen hotkeys, Device page (check, Send setup, brightness/dimmer), hand control; new `images/device.png` (serial blanked) + `hands.png` + webp; privacy policy covers the Eye camera and `hand-calibration.json`; FAQ + requirements. Website checker clean; not deployed. |
 | 2026-11-28 | Claude | Eye on firmware 2.1.0: grayscale feed silent; colour camera (0x2781, HEVC on 52995) decoded with Media Foundation drives hand control; 3 framer tests, ADR-0016 update. |
 | 2026-11-28 | Claude | Hands page (M9 E3 app part): HandControlService, calibration shared with xrs, tray item + Ctrl+Alt+J, target area rule; 5 tests. |
 | 2026-11-28 | Claude | Presenter hotkeys Ctrl+Alt+R/Q/Plus/Minus on a left-Alt-only hook (AltGr characters type again); 7 tests. |
