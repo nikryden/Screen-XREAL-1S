@@ -34,7 +34,7 @@ A Windows 11 app that turns **XREAL 1S** AR glasses into a virtual multi-monitor
 |-----------------|------|------------|
 | ![Stage look: the screens in a dark room at their real angles, with a dock for Start, Recenter, workspace type and number of screens](images/look-stage.png) | ![Lens look: round Start button, live yaw/pitch/roll readouts, layout and saved workspaces](images/look-lens.png) | ![Instrument look: status strip, field map on a degree scale, Start panel and presets table](images/look-instrument.png) |
 
-The pages below are shown in the **Classic** look.
+The pages below are shown in the **Stage** look (the default).
 
 | Home | Screens |
 |------|---------|
