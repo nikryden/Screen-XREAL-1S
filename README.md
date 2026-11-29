@@ -16,10 +16,13 @@ A Windows 11 app that turns **XREAL 1S** AR glasses into a virtual multi-monitor
 - **Saved workspaces**: save, load, delete, **import and export** your setups. All settings are saved automatically and loaded at start.
 - **Automatic start**: start a chosen workspace when XrealScreen starts and/or **when the glasses are connected**. A Glasses anchor workspace waits (with a message on the Home page and in the tray) until the glasses are in UltraWide mode, then starts by itself.
 - **Primary monitor**: make any virtual screen the Windows primary monitor while the workspace runs; windows left on the glasses display are moved onto the workspace.
+- **Send windows to a screen**: while a workspace runs, **Ctrl+Alt+1…6** moves the active window to that virtual screen (maximized windows stay maximized) and **Ctrl+Alt+0** puts the mouse pointer in the middle screen. Only the left Alt counts, so AltGr characters like @ £ $ € \ keep working. When the workspace stops, windows on the virtual screens move back to your desk monitor.
+- **Check and set up the glasses** (Device page): **Check connection** lists picture mode, USB network, ports, glasses identity and IMU rate, with what to change in the glasses menu; **Send setup** sets the picture mode the chosen workspace type needs; **Brightness and dimmer** from the PC (slider 0–9, Clear / Middle / Dark).
+- **Hand control** (Hands page, experimental): with the **XREAL Eye** attached, point with your hand to move the pointer in the glasses and pinch or hold still to click. Calibrate once with 5 dots. Uses the Eye's colour camera (30 fps, decoded on the PC; needs "HEVC Video Extensions" from the Microsoft Store and a lit room); the camera runs only while hand control is on, and no picture leaves the PC. Ctrl+Alt+J or the tray turns it on and off.
 - **Screenshots of the glasses**: Home **Screenshot** button, tray menu or **Ctrl+Alt+P** save exactly what the glasses show to `Pictures\XrealScreen`.
 - **Head look for games** (Games page): steer games like Skyrim with your head. Head movement becomes mouse movement (no driver), as **Look** (1:1 camera) or **Joystick** (turn your head to keep turning). The glasses become the primary monitor while it runs, so games open there; Ctrl+Alt+H on/off, Ctrl+Alt+C recenter, Ctrl+Alt+G moves a windowed game to the glasses.
 - **For developers**: a .NET SDK (`XrealScreen.Sdk`) for head tracking from the glasses, and a local API (JSON-RPC over a named pipe) to control the running app from any language. See [For developers](#for-developers).
-- **Tray and hotkeys**: runs in the tray; Ctrl+Alt+W starts/stops the workspace, Ctrl+Alt+P takes a screenshot; start with Windows; **Exit** quits for real.
+- **Tray and hotkeys**: runs in the tray; Ctrl+Alt+W starts/stops the workspace, Ctrl+Alt+P takes a screenshot, Ctrl+Alt+J turns hand control on/off; start with Windows; **Exit** quits for real.
 - **Four looks** (Settings → Look, switch any time): **Stage** (default) shows your screens in a dark room at their real angles with every action in one dock; **Lens** has a round Start button and live head readouts; **Instrument** is a light, precise look with a degree-scale field map; **Classic** is the standard Windows look (Fluent, Mica, light/dark). WinUI 3, .NET 10.
 
 > **Status: preview.** Both workspace types run end to end on the XREAL 1S; the installer (signed MSIX + virtual display driver) is being tested. See [docs/STATUS.md](docs/STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -41,9 +44,13 @@ The pages below are shown in the **Classic** look.
 |----------|----------|
 | ![Tracking page: axes, stabilizer, neck model, auto center](images/tracking.png) | ![Settings page: automatic start, tray, theme](images/settings.png) |
 
-**Games**
+| Games | Device |
+|-------|--------|
+| ![Games page: head look for games — start/stop, glasses as primary monitor, Look or Joystick mode, sensitivity](images/games.png) | ![Device page: Check connection checklist (picture mode, USB network, ports, glasses, IMU rate), glasses info, brightness slider and dimmer buttons](images/device.png) |
 
-<img src="images/games.png" width="49%" alt="Games page: head look for games — start/stop, glasses as primary monitor, Look or Joystick mode, sensitivity">
+**Hands** (experimental)
+
+<img src="images/hands.png" width="49%" alt="Hands page: start, stop and calibrate hand control, status and saved calibration, how to click (pinch or hold still)">
 
 ## Setting up the glasses
 | Workspace type | Glasses menu |
@@ -51,7 +58,9 @@ The pages below are shown in the **Classic** look.
 | Glasses anchor | **Anchor** mode + **UltraWide 32:9, 21:9 or 16:18** |
 | App head tracking | **Follow** mode, UltraWide **Off**, Stabilizer **off** |
 
-Details: [docs/findings/xreal-1s-hardware.md](docs/findings/xreal-1s-hardware.md).
+**Send setup** on the Device page sets the picture mode for you; Anchor/Follow, UltraWide and Stabilizer are only in the glasses menu. For **hand control**, attach the XREAL Eye and keep the glasses' **Gesture Control off** (glasses menu → Lab).
+
+Details: [docs/findings/xreal-1s-hardware.md](docs/findings/xreal-1s-hardware.md), [docs/findings/xreal-eye-camera.md](docs/findings/xreal-eye-camera.md).
 
 ## How it works
 The glasses connect over USB-C: video arrives as a normal Windows monitor, and head-tracking (IMU) data arrives over a USB network adapter. XrealScreen creates virtual monitors with an open-source Indirect Display Driver ([virtual-display-rs](https://github.com/MolotovCherry/virtual-display-rs)), captures them with Windows.Graphics.Capture and draws them on the glasses with Direct3D 11 — either split pixel-exact into the glasses' anchored UltraWide image, or head-tracked in 3D from the fused IMU pose. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -88,6 +97,9 @@ dotnet run --project tools/XrealScreen.Cli -- --help
 dotnet run --project tools/XrealScreen.Cli -- probe            # glasses connection and IMU stream
 dotnet run --project tools/XrealScreen.Cli -- display list     # monitors, glasses and virtual screens
 dotnet run --project tools/XrealScreen.Cli -- capture glasses  # screenshot of the glasses
+dotnet run --project tools/XrealScreen.Cli -- device check     # connection checklist (device setup / device set brightness 5)
+dotnet run --project tools/XrealScreen.Cli -- camera colour --png eye.png   # XREAL Eye colour camera: rate check + one picture
+dotnet run --project tools/XrealScreen.Cli -- hands control --calibrate     # hand control from the command line
 dotnet run --project tools/XrealScreen.Cli -- recover          # clean up after a crashed session
 ```
 Hardware test steps: [docs/testing/hardware-test-M1.md](docs/testing/hardware-test-M1.md).

@@ -257,7 +257,11 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
     /// <summary>Virtual screens of the running workspace (0 when stopped).</summary>
     public int VirtualScreenCount => _engine.VirtualScreenNames.Count;
 
-    /// <summary>Ctrl+Alt+1…6: active window to that virtual screen; Ctrl+Alt+0: cursor to the desk monitor. UI thread.</summary>
+    /// <summary>Where hand control points (Hands page): see <see cref="XrealScreen.Host.Hands.HandTargetArea"/>.</summary>
+    public System.Drawing.Rectangle? HandTargetArea(out string reason) =>
+        XrealScreen.Host.Hands.HandTargetArea.Resolve(new XrealScreen.Display.CcdDisplayTopology().GetActiveMonitors(), _engine.VirtualScreenNames, _engine.ScreensMoveWithHead, out reason);
+
+    /// <summary>Ctrl+Alt+1…6: active window to that virtual screen; Ctrl+Alt+0: cursor to the middle virtual screen. UI thread.</summary>
     public void OnScreenKey(int number)
     {
         if (!IsRunning)
@@ -267,9 +271,9 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
 
         if (number == 0)
         {
-            if (!_engine.MoveCursorToDesk())
+            if (!_engine.MoveCursorToGlasses())
             {
-                AddLog("Ctrl+Alt+0: no desk monitor found for the cursor");
+                AddLog("Ctrl+Alt+0: no virtual screen found for the cursor");
             }
 
             return;
@@ -489,8 +493,8 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
             _poseTimer.Start();
             StatusTitle = "Workspace running";
             StatusMessage = _workspace.KindIndex == 0
-                ? "Move the mouse right from your desk monitor onto the virtual screens. Recenter: long-press X on the glasses. Ctrl+Alt+1…6 sends the active window to a screen, Ctrl+Alt+0 the cursor back. Ctrl+Alt+Q stops."
-                : "Move the mouse right from your desk monitor onto the virtual screens. Ctrl+Alt+R recenter · Ctrl+Alt+Plus/Minus closer/farther · Ctrl+Alt+1…6 active window to a screen, Ctrl+Alt+0 cursor back · Ctrl+Alt+Q stop.";
+                ? "Move the mouse right from your desk monitor onto the virtual screens. Recenter: long-press X on the glasses. Ctrl+Alt+1…6 sends the active window to a screen, Ctrl+Alt+0 the cursor to the middle screen. Ctrl+Alt+Q stops."
+                : "Move the mouse right from your desk monitor onto the virtual screens. Ctrl+Alt+R recenter · Ctrl+Alt+Plus/Minus closer/farther · Ctrl+Alt+1…6 active window to a screen, Ctrl+Alt+0 cursor to the middle screen · Ctrl+Alt+Q stop.";
             Severity = InfoBarSeverity.Success;
         }
         else if (state is WorkspaceState.Stopped or WorkspaceState.Faulted)

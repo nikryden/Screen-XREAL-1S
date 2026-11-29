@@ -98,7 +98,7 @@ public static partial class WindowMover
         return moved;
     }
 
-    /// <summary>Moves the foreground window onto <paramref name="to"/> (see <see cref="GameDisplay.FitOnto"/>); maximized windows stay maximized.</summary>
+    /// <summary>Moves the foreground window onto <paramref name="to"/> (see <see cref="GameDisplay.FitOnto"/>); a maximized window is maximized again on the target.</summary>
     /// <returns>The moved window's title, or null when there is no movable foreground window.</returns>
     public static unsafe string? MoveForegroundWindow(Rectangle to)
     {
@@ -125,7 +125,12 @@ public static partial class WindowMover
             var r = placement.NormalPosition;
             var target = GameDisplay.CenterOnto(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), to);
             placement.NormalPosition = new RECT(target.Left, target.Top, target.Right, target.Bottom);
+
+            // A maximized window keeps its monitor when only the normal position changes [verified-hw 2026-11-28]:
+            // restore it at the target, then maximize it there.
+            placement.ShowCmd = SW_SHOWNORMAL;
             moved = SetWindowPlacement(hwnd, ref placement);
+            ShowWindow(hwnd, (int)SW_SHOWMAXIMIZED);
         }
         else
         {
@@ -221,6 +226,7 @@ public static partial class WindowMover
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x80;
     private const uint DWMWA_CLOAKED = 14;
+    private const uint SW_SHOWNORMAL = 1;
     private const uint SW_SHOWMINIMIZED = 2;
     private const uint SW_SHOWMAXIMIZED = 3;
     private const uint SW_SHOWNOACTIVATE = 4;
@@ -312,4 +318,8 @@ public static partial class WindowMover
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetCursorPos(int x, int y);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint hwnd, int command);
 }

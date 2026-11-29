@@ -3,15 +3,22 @@ using System.Windows.Forms;
 using XrealScreen.Device.XrealOne;
 using XrealScreen.Vision.Hands;
 
-namespace XrealScreen.Cli;
+namespace XrealScreen.Host.Hands;
 
 /// <summary>
-/// Full-screen window on the glasses for `xrs hands control --calibrate` and `xrs hands targets`: shows one target
+/// Full-screen window on the glasses for hand calibration (app Hands page, `xrs hands control --calibrate`) and `xrs hands targets`: shows one target
 /// (calibration dot or click target) and a status line; counts real mouse clicks (sent by hand control) on it.
 /// Runs on its own UI thread; all public methods may be called from any thread.
 /// </summary>
-internal sealed class HandTargetWindow : IDisposable
+public sealed class HandTargetWindow : IDisposable
 {
+    /// <summary>MediaPipe hand landmark pairs drawn as the skeleton.</summary>
+    public static readonly (int A, int B)[] Bones =
+    [
+        (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11), (11, 12),
+        (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
+    ];
+
     private readonly Form _form;
     private readonly object _gate = new();
     private PointF? _target;
@@ -70,6 +77,9 @@ internal sealed class HandTargetWindow : IDisposable
     }
 
     public Size ClientSize => _form.ClientSize;
+
+    /// <summary>Where the window really is on the desktop (diagnostics).</summary>
+    public Rectangle ScreenBounds => _form.IsHandleCreated ? (Rectangle)_form.Invoke(() => _form.Bounds) : Rectangle.Empty;
 
     /// <summary>Shows a target at (u, v) of the window (0..1) with the given diameter in pixels; null hides it.</summary>
     public void ShowTarget(double? u, double? v, float diameter, Color color)
@@ -169,7 +179,7 @@ internal sealed class HandTargetWindow : IDisposable
             using var g = Graphics.FromImage(bmp);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var bone = new Pen(Color.FromArgb(0, 200, 255), 2);
-            foreach (var (a, b) in HandPreviewWindow.Bones)
+            foreach (var (a, b) in Bones)
             {
                 g.DrawLine(bone, hand.Landmarks[a].X * scale, hand.Landmarks[a].Y * scale, hand.Landmarks[b].X * scale, hand.Landmarks[b].Y * scale);
             }

@@ -50,7 +50,7 @@ public class DeskPlacementTests
     }
 
     [Fact]
-    public void ScreenTarget_NumbersFollowScreenOrder_ZeroIsTheDesk()
+    public void ScreenTarget_NumbersFollowScreenOrder_ZeroIsTheMiddleScreen()
     {
         var monitors = new[]
         {
@@ -61,7 +61,8 @@ public class DeskPlacementTests
         string[] names = ["v1", "V2"];
         Assert.Equal("V1", DeskPlacement.ScreenTarget(monitors, names, 1)?.GdiDeviceName);
         Assert.Equal("V2", DeskPlacement.ScreenTarget(monitors, names, 2)?.GdiDeviceName);
-        Assert.Equal("D", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName);
+        Assert.Equal("V1", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName); // left of the two middle ones
+        Assert.Equal("V2", DeskPlacement.ScreenTarget([.. monitors, Monitor("V3", 1920, 1080, 6400)], ["V1", "V2", "V3"], 0)?.GdiDeviceName);
     }
 
     [Fact]
@@ -72,6 +73,7 @@ public class DeskPlacementTests
         Assert.Null(DeskPlacement.ScreenTarget(monitors, names, 1));
         Assert.Null(DeskPlacement.ScreenTarget(monitors, names, 3));
         Assert.Null(DeskPlacement.ScreenTarget(monitors, names, -1));
-        Assert.Equal("D", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName);
+        Assert.Equal("V2", DeskPlacement.ScreenTarget(monitors, names, 0)?.GdiDeviceName); // only attached screen
+        Assert.Null(DeskPlacement.ScreenTarget(monitors, ["", ""], 0));
     }
 }

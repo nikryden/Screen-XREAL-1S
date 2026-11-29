@@ -161,20 +161,37 @@ public sealed unsafe class GlassesPresenter : IDisposable
             return;
         }
 
-        // Global hotkeys: the glasses window usually does not have focus while the user works.
+        // Global hotkeys: the glasses window usually does not have focus while the user works. The main-row
+        // keys go through a left-Alt-only keyboard hook (PresenterKeys) so AltGr characters still type;
+        // RegisterHotKey only when Windows refuses the hook.
         const uint ctrlAlt = Win32.MOD_CONTROL | Win32.MOD_ALT;
-        Register(Win32.HotkeyRecenter, ctrlAlt | Win32.MOD_NOREPEAT, Win32.VK_R, "Ctrl+Alt+R");
-        Register(Win32.HotkeyStop, ctrlAlt | Win32.MOD_NOREPEAT, Win32.VK_Q, "Ctrl+Alt+Q");
-        Register(Win32.HotkeyCloser, ctrlAlt, Win32.VK_OEM_PLUS, "Ctrl+Alt+Plus");
-        Register(Win32.HotkeyFarther, ctrlAlt, Win32.VK_OEM_MINUS, "Ctrl+Alt+Minus");
+        IntPtr keyHook = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, &KeyHookProc, Win32.GetModuleHandle(IntPtr.Zero), 0);
+        if (keyHook == IntPtr.Zero)
+        {
+            Register(Win32.HotkeyRecenter, ctrlAlt | Win32.MOD_NOREPEAT, Win32.VK_R, "Ctrl+Alt+R");
+            Register(Win32.HotkeyStop, ctrlAlt | Win32.MOD_NOREPEAT, Win32.VK_Q, "Ctrl+Alt+Q");
+            Register(Win32.HotkeyCloser, ctrlAlt, Win32.VK_OEM_PLUS, "Ctrl+Alt+Plus");
+            Register(Win32.HotkeyFarther, ctrlAlt, Win32.VK_OEM_MINUS, "Ctrl+Alt+Minus");
+        }
+
         Register(Win32.HotkeyCloserNumpad, ctrlAlt, Win32.VK_ADD, "Ctrl+Alt+Numpad Plus");
         Register(Win32.HotkeyFartherNumpad, ctrlAlt, Win32.VK_SUBTRACT, "Ctrl+Alt+Numpad Minus");
 
-        Win32.MSG msg;
-        while (Win32.GetMessage(&msg, IntPtr.Zero, 0, 0) > 0)
+        try
         {
-            _ = Win32.TranslateMessage(&msg);
-            Win32.DispatchMessage(&msg);
+            Win32.MSG msg;
+            while (Win32.GetMessage(&msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                _ = Win32.TranslateMessage(&msg);
+                Win32.DispatchMessage(&msg);
+            }
+        }
+        finally
+        {
+            if (keyHook != IntPtr.Zero)
+            {
+                Win32.UnhookWindowsHookEx(keyHook);
+            }
         }
 
         _stop = true;
@@ -196,6 +213,54 @@ public sealed unsafe class GlassesPresenter : IDisposable
         {
             _unavailableHotkeys.Add(name);
         }
+    }
+
+    private int _swallowKeyUp = -1;
+
+    /// <summary>Low-level keyboard hook on the window thread: posts the matching WM_HOTKEY and swallows the key.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    private static IntPtr KeyHookProc(int code, IntPtr wParam, IntPtr lParam)
+    {
+        var self = s_current;
+        if (code >= 0 && self is not null && self._hwnd != IntPtr.Zero)
+        {
+            int vk = (int)((Win32.KBDLLHOOKSTRUCT*)lParam)->VkCode;
+            bool down = wParam == Win32.WM_KEYDOWN || wParam == Win32.WM_SYSKEYDOWN;
+            bool up = wParam == Win32.WM_KEYUP || wParam == Win32.WM_SYSKEYUP;
+            if (up && vk == self._swallowKeyUp)
+            {
+                self._swallowKeyUp = -1;
+                return 1;
+            }
+
+            if (down && PresenterKeys.Match(
+                    vk,
+                    ctrl: Win32.IsKeyDown(Win32.VK_LCONTROL) || Win32.IsKeyDown(Win32.VK_RCONTROL),
+                    leftAlt: Win32.IsKeyDown(Win32.VK_LMENU),
+                    rightAlt: Win32.IsKeyDown(Win32.VK_RMENU),
+                    shift: Win32.IsKeyDown(Win32.VK_LSHIFT) || Win32.IsKeyDown(Win32.VK_RSHIFT),
+                    win: Win32.IsKeyDown(Win32.VK_LWIN) || Win32.IsKeyDown(Win32.VK_RWIN)) is { } key)
+            {
+                // A swallowed key never updates the key state, so auto-repeat shows as a second down before the up.
+                bool repeat = self._swallowKeyUp == vk;
+                self._swallowKeyUp = vk;
+                if (!repeat || !PresenterKeys.IsOncePerPress(key))
+                {
+                    int id = key switch
+                    {
+                        PresenterKey.Recenter => Win32.HotkeyRecenter,
+                        PresenterKey.Stop => Win32.HotkeyStop,
+                        PresenterKey.Closer => Win32.HotkeyCloser,
+                        _ => Win32.HotkeyFarther,
+                    };
+                    Win32.PostMessage(self._hwnd, Win32.WM_HOTKEY, id, 0);
+                }
+
+                return 1;
+            }
+        }
+
+        return Win32.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]

@@ -17,18 +17,6 @@ internal static class HandControlCommands
     private const int VkJ = 0x4A;
     private const int VkEscape = 0x1B;
 
-    /// <summary>Fits worse than this (screen units) are rejected; a good calibration is below ~0.05.</summary>
-    private const double MaxCalibrationError = 0.1;
-
-    /// <summary>XREAL Eye grayscale image size (port 52997).</summary>
-    private const int EyeWidth = 504;
-    private const int EyeHeight = 378;
-
-    /// <summary>Every screen corner must be reachable with the knuckle at least this far (camera pixels) inside the image.</summary>
-    private const double CameraEdgeMargin = 25;
-
-    private static readonly (double U, double V)[] CalibrationTargets = [(0.15, 0.15), (0.85, 0.15), (0.85, 0.85), (0.15, 0.85), (0.5, 0.5)];
-
     public static Command CreateControl()
     {
         var calibrate = new Option<bool>("--calibrate") { Description = "Calibrate first (5 dots on the glasses; point at each and hold still). Saved for next time." };
@@ -36,8 +24,9 @@ internal static class HandControlCommands
         var models = HandsCommands.ModelsOption();
         var log = LogOption();
         var click = ClickOption();
-        var command = new Command("control", "Hand control: the hand moves the pointer on the glasses; click by pinching or holding still (dwell); pinch-hold = drag, thumb+middle pinch moved up/down = scroll. Ctrl+Alt+J pauses.") { calibrate, seconds, models, log, click };
-        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), parse.GetValue(seconds), targets: 0, targetSize: 0, parse.GetValue(log), parse.GetValue(click), waitGo: false, ct));
+        var camera = CameraOption();
+        var command = new Command("control", "Hand control: the hand moves the pointer on the glasses; click by pinching or holding still (dwell); pinch-hold = drag, thumb+middle pinch moved up/down = scroll. Ctrl+Alt+J pauses.") { calibrate, seconds, models, log, click, camera };
+        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), parse.GetValue(seconds), targets: 0, targetSize: 0, parse.GetValue(log), parse.GetValue(click), waitGo: false, parse.GetValue(camera), ct));
         return command;
     }
 
@@ -53,10 +42,17 @@ internal static class HandControlCommands
         {
             Description = "Wait for a line on stdin before calibration and before the first target (a spoken guide sends it when its instructions end).",
         };
-        var command = new Command("targets", "E3 check: click targets on the glasses with hand control; reports hits, misses and time.") { count, size, calibrate, models, log, click, waitGo };
-        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), 0, parse.GetValue(count), parse.GetValue(size), parse.GetValue(log), parse.GetValue(click), parse.GetValue(waitGo), ct));
+        var camera = CameraOption();
+        var command = new Command("targets", "E3 check: click targets on the glasses with hand control; reports hits, misses and time.") { count, size, calibrate, models, log, click, waitGo, camera };
+        command.SetAction((parse, ct) => RunAsync(parse.GetValue(models), parse.GetValue(calibrate), 0, parse.GetValue(count), parse.GetValue(size), parse.GetValue(log), parse.GetValue(click), parse.GetValue(waitGo), parse.GetValue(camera), ct));
         return command;
     }
+
+    private static Option<HandCameraKind> CameraOption() => new("--camera")
+    {
+        Description = "Colour (HEVC 1280×720, 30 fps; works on firmware 2.1.0) or Grayscale (504×378, 15 fps; silent on 2.1.0).",
+        DefaultValueFactory = _ => HandCameraKind.Colour,
+    };
 
     private static Option<ClickMode> ClickOption() => new("--click")
     {
@@ -69,7 +65,7 @@ internal static class HandControlCommands
         Description = "Write one CSV line per frame (state, pinch ratio 2D/3D, pointer; numbers only, no image).",
     };
 
-    private static async Task<int> RunAsync(string? modelsOption, bool calibrate, double seconds, int targets, int targetSize, string? logPath, ClickMode click, bool waitGo, CancellationToken ct)
+    private static async Task<int> RunAsync(string? modelsOption, bool calibrate, double seconds, int targets, int targetSize, string? logPath, ClickMode click, bool waitGo, HandCameraKind camera, CancellationToken ct)
     {
         string? models = HandsCommands.ResolveModels(modelsOption);
         if (models is null || !HandTracker.ModelsExist(models))
@@ -85,12 +81,12 @@ internal static class HandControlCommands
         Console.WriteLine(glasses is null ? $"Glasses monitor not found; using the primary monitor {area}." : $"Target area: glasses monitor {area}.");
 
         var store = new HandCalibrationStore();
-        var saved = store.Load();
-        if (saved is not null && (saved.RmsError > MaxCalibrationError || !saved.Calibration.CoversScreenInsideCamera(EyeWidth, EyeHeight, CameraEdgeMargin)))
+        var saved = HandCalibrationRun.LoadUsable(store, HandCamera.FrameSize(camera));
+        if (saved is null && store.Load() is { } poor)
         {
-            // a bad calibration can even swap the axes (user, E3 test 2026-11-01): never use it
-            Console.WriteLine($"Saved calibration ignored (error {saved.RmsError:F3}); using the default mapping.");
-            saved = null;
+            Console.WriteLine(poor.CameraWidth != HandCamera.FrameSize(camera).Width
+                ? $"Saved calibration is for the {poor.CameraWidth}×{poor.CameraHeight} camera, not this one; using the default mapping."
+                : $"Saved calibration ignored (error {poor.RmsError:F3}); using the default mapping.");
         }
 
         bool calibrateFirst = calibrate || (targets > 0 && saved is null);
@@ -108,8 +104,9 @@ internal static class HandControlCommands
         {
             ModelDirectory = models,
             TargetArea = area,
-            Calibration = session.Calibrating ? HandCalibration.Default(EyeWidth, EyeHeight) : saved?.Calibration,
+            Calibration = session.Calibrating ? HandCalibration.Default(HandCamera.FrameSize(camera).Width, HandCamera.FrameSize(camera).Height) : saved?.Calibration,
             PointerOptions = new HandPointerOptions { Click = click },
+            Camera = camera,
         })
         {
             OutputEnabled = !session.Calibrating,
@@ -119,6 +116,9 @@ internal static class HandControlCommands
         };
         using var window = session.Calibrating || targets > 0 ? HandTargetWindow.Open(area, cts.Cancel) : null;
         session.Window = window;
+        var calibration = new HandCalibrationRun(window, store, HandCamera.FrameSize(camera));
+        calibration.PointTaken += n => Console.WriteLine($"  calibration point {n} of {HandCalibrationRun.Targets.Length}");
+        session.Calibration = calibration;
 
         // --wait-go: each start waits for a line on stdin, so nothing starts while instructions are still spoken (user, E3 test 2026-11-01)
         using var go = new SemaphoreSlim(0);
@@ -180,8 +180,8 @@ internal static class HandControlCommands
                 session.Calibrating = false;
                 if (await WaitForGoAsync("Listen to the instructions - calibration starts after them.").ConfigureAwait(false))
                 {
-                    session.ShowCalibrationTarget();
                     session.Calibrating = true;
+                    calibration.Begin();
                     Console.WriteLine("Calibrating: point at each green dot on the glasses and hold still until the ring fills.");
                 }
             }
@@ -217,22 +217,16 @@ internal static class HandControlCommands
             window?.SetHand(f.Camera, f.Hand, f.Hand?.PinchRatio ?? float.NaN, buttonDown, engine.Calibration);
             csv?.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0:F3},{(f.Hand?.TimestampNs ?? 0) / 1e9:F3},{f.State},{(f.Hand is null ? 0 : 1)},{f.Hand?.PinchRatio ?? float.NaN:F3},{f.Hand?.PinchRatio3D ?? float.NaN:F3},{f.Hand?.Presence ?? 0:F2},{f.Output.Action},{f.Output.U:F4},{f.Output.V:F4},{f.ScreenPoint?.X},{f.ScreenPoint?.Y}"));
-            if (session.Calibrating && session.OnCalibrationFrame(f.Hand, f.Output.Action) is { } points)
+            if (session.Calibrating && calibration.OnFrame(f) is { } outcome)
             {
-                var fit = HandCalibration.Fit(points);
-                double rms = fit.RmsError(points);
-                bool reachable = f.Camera is not { } cam || fit.CoversScreenInsideCamera(cam.Width, cam.Height, CameraEdgeMargin);
-                if (rms > MaxCalibrationError || !reachable)
+                Console.WriteLine(outcome.Accepted ? $"{outcome.Message} Saved to {store.Path}." : outcome.Message);
+                if (!outcome.Accepted)
                 {
-                    // a wrong point (double pinch, pinch at the wrong dot) skews the whole screen: start over (E3 test 2026-11-01)
-                    Console.WriteLine($"Calibration rejected ({(reachable ? $"error {rms:F3} > {MaxCalibrationError}" : "a screen corner is outside the camera view")}); starting again.");
-                    session.RestartCalibration();
                     return;
                 }
 
-                store.Save(new HandCalibrationStore.Saved(fit, rms, DateTimeOffset.Now, points.Count));
-                engine.Calibration = fit;
-                Console.WriteLine($"Calibration saved (error {rms:F3}{(rms > 0.05 ? " - high, consider calibrating again" : "")}) to {store.Path}.");
+                session.Calibrating = false;
+                engine.Calibration = outcome.Calibration;
                 if (targets > 0)
                 {
                     _ = StartTargetsAsync();
@@ -318,90 +312,19 @@ internal static class HandControlCommands
     private sealed class Session(int targets, int targetSize)
     {
         private readonly object _gate = new();
-        private readonly List<CalibrationPoint> _points = [];
-        private readonly Queue<(double T, float X, float Y)> _anchors = new();
         private readonly Random _random = new(7);
         private readonly Stopwatch _targetClock = new();
         private readonly List<double> _times = [];
-
-        private double _lastPointSeconds;
-        private bool _openedSincePoint;
 
         public volatile bool Calibrating;
 
         public HandTargetWindow? Window { get; set; }
 
-        public void RestartCalibration()
-        {
-            _points.Clear();
-            _openedSincePoint = false;
-            Calibrating = true;
-            ShowCalibrationTarget();
-            Window?.SetText("That calibration was not accurate. Again: calibration 1 of 5 - point your knuckle at the green dot and hold still.");
-        }
+        public HandCalibrationRun? Calibration { get; set; }
 
         public int Hits { get; private set; }
 
         public int Misses { get; private set; }
-
-        public void ShowCalibrationTarget()
-        {
-            var (u, v) = CalibrationTargets[_points.Count];
-            Window?.ShowTarget(u, v, 36, Color.LimeGreen);
-            Window?.SetText($"Calibration {_points.Count + 1} of {CalibrationTargets.Length}: hold your hand relaxed, point the white-ring knuckle at the green dot, then hold still until the green ring fills (pinches are ignored while calibrating).");
-        }
-
-        /// <summary>Feeds a frame during calibration; returns all points once the last dot was clicked.</summary>
-        public List<CalibrationPoint>? OnCalibrationFrame(HandResult? hand, PointerAction action)
-        {
-            // a release can come in a frame without a hand (hand briefly lost): it still counts as "opened"
-            if (action == PointerAction.ButtonUp)
-            {
-                _openedSincePoint = true;
-            }
-
-            if (hand is null)
-            {
-                return null;
-            }
-
-            var (ax, ay) = HandPointer.Anchor(hand);
-            double t = hand.TimestampNs / 1e9;
-            _anchors.Enqueue((t, ax, ay));
-            while (_anchors.Count > 0 && _anchors.Peek().T < t - 1)
-            {
-                _anchors.Dequeue();
-            }
-
-            // a point only counts after the hand opened again and 1 s passed, so a double pinch cannot take the next dot
-            if (action != PointerAction.ButtonDown || (_points.Count > 0 && (!_openedSincePoint || t - _lastPointSeconds < 1.0)))
-            {
-                return null;
-            }
-
-            // median knuckle position over 0.3 s just before the pinch started (the hand moves while pinching)
-            var window = _anchors.Where(a => a.T >= t - 0.43 && a.T <= t - 0.13).ToList();
-            if (window.Count == 0)
-            {
-                window = [_anchors.First(a => a.T >= t - 0.13)];
-            }
-
-            float mx = window.Select(a => a.X).Order().ElementAt(window.Count / 2);
-            float my = window.Select(a => a.Y).Order().ElementAt(window.Count / 2);
-            var (u, v) = CalibrationTargets[_points.Count];
-            _points.Add(new CalibrationPoint(mx, my, u, v));
-            _lastPointSeconds = t;
-            _openedSincePoint = false;
-            Console.WriteLine($"  calibration point {_points.Count} of {CalibrationTargets.Length}");
-            if (_points.Count < CalibrationTargets.Length)
-            {
-                ShowCalibrationTarget();
-                return null;
-            }
-
-            Calibrating = false;
-            return [.. _points];
-        }
 
         public void NextTarget()
         {

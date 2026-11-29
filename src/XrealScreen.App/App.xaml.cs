@@ -45,6 +45,8 @@ public partial class App : Application
 
     public static HeadLookViewModel HeadLook { get; private set; } = null!;
 
+    public static HandsViewModel Hands { get; private set; } = null!;
+
     public static MainWindow MainWindow { get; private set; } = null!;
 
     public static AppPreferences Preferences { get; private set; } = null!;
@@ -60,6 +62,7 @@ public partial class App : Application
         Device = new DeviceViewModel();
         Session = new SessionViewModel(dispatcher, Workspace, Tracking);
         HeadLook = new HeadLookViewModel(dispatcher);
+        Hands = new HandsViewModel(dispatcher, Session);
 
         MainWindow = new MainWindow();
         MainWindow.SetTheme(ThemeFromIndex(Preferences.Theme));
@@ -69,6 +72,13 @@ public partial class App : Application
 
         _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "XrealScreen — workspace stopped");
         _tray.CommandInvoked += OnTrayCommand;
+        Hands.RunningChanged += on =>
+        {
+            if (_tray is { } tray)
+            {
+                tray.HandsRunning = on;
+            }
+        };
         Session.Notification += (_, n) => _tray?.ShowNotification(n.Title, n.Message);
         Session.PropertyChanged += (_, e) =>
         {
@@ -220,6 +230,9 @@ public partial class App : Application
                 }
 
                 break;
+            case TrayCommand.ToggleHands:
+                Hands.Toggle();
+                break;
             case TrayCommand.ToggleWorkspace:
                 if (Session.IsRunning)
                 {
@@ -256,6 +269,7 @@ public partial class App : Application
             _apiHandler?.Dispose();
         }
 
+        Hands.Dispose();
         HeadLook.Dispose();
         Session.Dispose();
         Tracking.Dispose();

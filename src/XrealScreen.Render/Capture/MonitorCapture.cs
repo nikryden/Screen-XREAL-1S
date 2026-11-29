@@ -18,6 +18,7 @@ public sealed class MonitorCapture : IDisposable
     private readonly GraphicsCaptureItem _item;
     private readonly Direct3D11CaptureFramePool _pool;
     private readonly GraphicsCaptureSession _session;
+    private readonly object _gate = new();
     private bool _disposed;
 
     public MonitorCapture(ID3D11Device device, IntPtr hmonitor, bool borderless = true, bool captureCursor = true)
@@ -68,24 +69,37 @@ public sealed class MonitorCapture : IDisposable
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
-        using var frame = sender.TryGetNextFrame();
-        if (frame is null || _disposed)
+        // the lock lets Dispose wait for a frame that is being handed out, so no handler runs after Dispose returns
+        lock (_gate)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        using var texture = CaptureInterop.GetTexture(frame.Surface);
-        FrameArrived?.Invoke(new CapturedFrame(texture, frame.ContentSize.Width, frame.ContentSize.Height, frame.SystemRelativeTime));
+            using var frame = sender.TryGetNextFrame();
+            if (frame is null)
+            {
+                return;
+            }
+
+            using var texture = CaptureInterop.GetTexture(frame.Surface);
+            FrameArrived?.Invoke(new CapturedFrame(texture, frame.ContentSize.Width, frame.ContentSize.Height, frame.SystemRelativeTime));
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_gate)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
         }
 
-        _disposed = true;
         _pool.FrameArrived -= OnFrameArrived;
         _session.Dispose();
         _pool.Dispose();

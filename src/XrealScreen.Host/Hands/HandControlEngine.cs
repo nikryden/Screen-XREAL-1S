@@ -41,6 +41,9 @@ public sealed record HandControlOptions
 
     public OneEndpoints Endpoints { get; init; } = OneEndpoints.Default;
 
+    /// <summary>Which Eye picture to use (colour by default: the grayscale feed is silent on firmware 2.1.0).</summary>
+    public HandCameraKind Camera { get; init; } = HandCameraKind.Colour;
+
     /// <summary>How long hand control waits after real mouse/keyboard input.</summary>
     public TimeSpan PauseAfterRealInput { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -77,7 +80,6 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
         ArgumentNullException.ThrowIfNull(options);
         using var tracker = new HandTracker(new HandTrackerOptions { ModelDirectory = options.ModelDirectory });
         HandPointer? pointer = null;
-        var source = new XrealEyeCameraSource(new XrealEyeCameraOptions { Endpoints = options.Endpoints });
         FrameProcessed?.Invoke(new HandControlFrame(HandControlState.Starting, null, default, null, 0, null));
         try
         {
@@ -85,7 +87,7 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
             {
                 try
                 {
-                    await foreach (var frame in source.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    await foreach (var frame in HandCamera.ReadAsync(options.Camera, options.Endpoints, cancellationToken).ConfigureAwait(false))
                     {
                         using (frame)
                         {

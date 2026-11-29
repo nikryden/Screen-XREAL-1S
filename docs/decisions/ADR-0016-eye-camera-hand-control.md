@@ -20,6 +20,9 @@ We read the Eye feed ourselves on port 52997 and run hand tracking in-process wi
 - **Safety and privacy:** hand control and every camera feature are **off by default**; Ctrl+Alt+J toggles hand control, a visible indicator shows while the camera is read; no frames leave the PC or are stored unless the user records; real mouse/keyboard input pauses hand control; the app tells the user to keep the glasses' own Gesture Control off.
 - The camera feed and hand events are exposed in the SDK and local API later, behind the same opt-in.
 
+### Update 2026-11-28: colour camera
+On firmware 2.1.0 the grayscale feed on 52997 sends nothing [verified-hw]. Hand control now uses the **colour camera** by default: our control client sends `0x2781` (start) / `0x2782` (stop) on 52999, HEVC 1280×720 at ~30 fps arrives on 52995 (`XrealColourCameraSource`, `ColourVideoFramer`), and Windows Media Foundation decodes it; only the luma plane is used (`Vision.Video.HevcGrayDecoder`, Vortice.MediaFoundation). The grayscale feed stays selectable (`HandCameraKind`, `xrs … --camera grayscale`). Calibrations are tied to the camera size. Costs: the PC needs "HEVC Video Extensions" (Microsoft Store), the colour camera needs room light, and the camera now runs only after an explicit start command (stopped again when hand control stops). Never use the third-party route over port 50180 (shell commands that rewrite the glasses' startup files).
+
 ## Consequences
 - + Works on Windows with no XREAL software; one model stack for keyboard, pointer and later gestures.
 - + Reuses the head-look input path, settings and hotkey patterns.

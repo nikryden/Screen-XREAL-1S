@@ -70,6 +70,20 @@ public sealed class XrealControlClient : IAsyncDisposable
     public Task SetButtonsEnabledAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
         SetAsync(ControlSetting.SceneMode, 0, timeout, cancellationToken);
 
+    /// <summary>Colour camera start (0x2781): HEVC video then streams on <see cref="OneEndpoints.ColourVideoPort"/>. Connect that port first.</summary>
+    public const ushort ColourCameraStart = 0x2781;
+
+    /// <summary>Colour camera stop (0x2782).</summary>
+    public const ushort ColourCameraStop = 0x2782;
+
+    /// <summary>Starts the colour camera (request body 1A 00, reply 22 00; [verified-hw] 1S software 2.1.0, 2026-11-28).</summary>
+    public async Task StartColourCameraAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        ControlWire.ParseStatus(await ExchangeAsync(ColourCameraStart, [0x1A, 0x00], timeout, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>Stops the colour camera.</summary>
+    public async Task StopColourCameraAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        ControlWire.ParseStatus(await ExchangeAsync(ColourCameraStop, [0x1A, 0x00], timeout, cancellationToken).ConfigureAwait(false));
+
     /// <summary>
     /// Sends one allowed setting. A value outside <see cref="ControlSetting.Min"/>–<see cref="ControlSetting.Max"/>
     /// throws before anything is sent; a reply with a non-zero status throws <see cref="InvalidDataException"/>.
