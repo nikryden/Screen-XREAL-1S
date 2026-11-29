@@ -31,8 +31,9 @@ release. The driver is **not** built on GitHub: the workflow downloads it from t
    ```
    Create a GitHub **pre-release** with tag `driver-v0.4.0.1` and upload `XrealScreen-Driver.zip` to it
    (a new driver version: new tag, and update `DRIVER_TAG` in the workflow).
-2. Publish a release with a tag `vX.Y.Z` (e.g. `v0.2.0`): the workflow builds `XrealScreen-X.Y.Z-x64.msi` and uploads it
-   (~10 min). **Actions → Release MSI → Run workflow** builds a test MSI as a workflow artifact.
+2. Push an annotated tag `vX.Y.Z`: `git tag -a v0.3.0 -m "release notes"; git push origin v0.3.0`. The workflow builds
+   `XrealScreen-X.Y.Z-x64.msi`, creates the GitHub release (notes = the tag message) and attaches the MSI and
+   `XrealScreen-Driver.zip` (~10 min); a release that already exists for the tag just gets the files. **Actions → Release MSI → Run workflow** builds a test MSI as a workflow artifact.
 - Fallback: without the driver pre-release the workflow builds the driver itself if the secrets `DRIVER_PFX_BASE64`
   (base64 of `installer\.signing\driver\XrealScreen-driver.pfx`) and `DRIVER_PFX_PASSWORD` exist (+~15 min, cached);
   otherwise the MSI has no driver page. Keeping the key off GitHub is safer (it signs a root certificate users trust).
