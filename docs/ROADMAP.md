@@ -87,6 +87,7 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | D Presenter Ctrl+Alt+R/Q/Plus/Minus on a left-Alt hook (AltGr-safe, 7 tests, docs); budget ≤ 40k / ≤ 8k — output 45 % over (hook + tests larger than planned) | 2026-11-28 | 10 | 24,910 | 984,785 | 11,597 |
 | E3 app: Hands page, HandControlService, calibration moved from xrs to Host, tray + Ctrl+Alt+J, target area, 5 tests, docs; budget ≤ 250k / ≤ 60k — under budget | 2026-11-28 | 38 | 81,931 | 6,039,866 | 42,021 |
 | E3 Eye on fw 2.1.0: diagnosis (feed silent), third-party facts, colour camera source + HEVC decode + hand control on it, 3 tests, docs; budget ≤ 300k / ≤ 80k — under budget | 2026-11-28 | 45 | 91,125 | 13,252,365 | 52,709 |
+| Docs: README + website (en/sv) for screen hotkeys, Device page, hand control; 2 screenshots (serial blanked), privacy policy, FAQ; budget ≤ 150k / ≤ 40k — new input 153 % over: the resumed session re-cached the whole conversation (~300k) before any work; output under budget | 2026-11-29 | 32 | 379,247 | 11,970,156 | 21,947 |
 | Fix: UltraWide by the native mode (2048×1080 in 32:9 read as Off; Core/Host/App/engine, tests, docs); no budget set up front (user bug report) | 2026-11-28 | 19 | 25,345 | 2,526,989 | 13,213 |
 
 **E0 Camera feed foundation**
