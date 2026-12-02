@@ -21,6 +21,12 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
     /// <summary>Default wrist → middle-finger knuckle length as a part of the target area's height.</summary>
     public const float DefaultPalmFraction = 0.09f;
 
+    /// <summary>
+    /// Up to this many hand sizes (wrist → middle knuckle) apart in the camera, the gap between two hands is drawn at the
+    /// shape scale; farther apart, the extra distance moves at the pointer's gain.
+    /// </summary>
+    public const float NearDistance = 2f;
+
     /// <summary>Places one hand; see <see cref="BuildAll"/>.</summary>
     public static HandOutline? Build(HandResult hand, HandCalibration calibration, Rectangle area, Point? pointerAt, HandGesture gesture, bool pressed, float palmLength) =>
         BuildAll([hand], calibration, area, pointerAt, [(gesture, pressed)], palmLength) is [var one] ? one : null;
@@ -28,9 +34,9 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
     /// <summary>
     /// Places the hands of one frame in <paramref name="area"/>. The first hand's index knuckle (the point hand control
     /// follows) goes to <paramref name="pointerAt"/> when given, otherwise to where <paramref name="calibration"/> maps
-    /// it; the other hands keep their camera offset from it at the same scale as the hand shapes, so the distance
-    /// between the hands looks like it does in the camera (user, 2026-12-02: touching hands were drawn ~10 cm apart
-    /// when each hand was placed by the calibration).
+    /// it. The other hands keep their camera offset from it: at the shape scale while they are near (touching hands
+    /// touch; user, 2026-12-02: they were ~10 cm apart when each hand was placed by the calibration), and at the
+    /// pointer's gain beyond <see cref="NearDistance"/> hand sizes, so each hand can reach the whole area.
     /// </summary>
     /// <param name="states">Gesture and pressed state per hand, in the order of <paramref name="hands"/>.</param>
     /// <param name="palmLength">Wrist → middle-finger knuckle length in pixels for a hand of average size in this frame.</param>
@@ -68,17 +74,28 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
             return [];
         }
 
-        // one scale for all hands: a nearer (bigger) hand is drawn bigger, and the gap between the hands is kept
+        // one shape scale for all hands: a nearer (bigger) hand is drawn bigger
         float k = palmLength / (gain * handSize);
+        float near = NearDistance * handSize;
         var outlines = new List<HandOutline>(hands.Count);
         for (int i = 0; i < hands.Count; i++)
         {
             var hand = hands[i];
+            var (hx, hy) = HandPointer.Anchor(hand);
+
+            // where this hand's knuckle goes: near the first hand at the shape scale (touching hands touch), the camera
+            // distance beyond NearDistance hand sizes at the pointer's full gain, so each hand can still cover the whole
+            // area without leaving the camera (user, 2026-12-02: the second hand vanished after a short move)
+            float ox = hx - ax, oy = hy - ay;
+            float d = MathF.Sqrt(ox * ox + oy * oy);
+            float f = d <= near ? k : (k * near + (d - near)) / d;
+            var knuckle = new PointF(anchor.X + f * (l00 * ox + l01 * oy), anchor.Y + f * (l10 * ox + l11 * oy));
+
             var joints = new PointF[hand.Landmarks.Length];
             for (int j = 0; j < joints.Length; j++)
             {
-                float dx = hand.Landmarks[j].X - ax, dy = hand.Landmarks[j].Y - ay;
-                joints[j] = new PointF(anchor.X + k * (l00 * dx + l01 * dy), anchor.Y + k * (l10 * dx + l11 * dy));
+                float dx = hand.Landmarks[j].X - hx, dy = hand.Landmarks[j].Y - hy;
+                joints[j] = new PointF(knuckle.X + k * (l00 * dx + l01 * dy), knuckle.Y + k * (l10 * dx + l11 * dy));
             }
 
             var (gesture, pressed) = i < states.Count ? states[i] : (HandGesture.Relaxed, false);

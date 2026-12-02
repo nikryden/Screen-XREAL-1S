@@ -29,7 +29,7 @@ public sealed record HandResult(HandPoint[] Landmarks, float Presence, float Han
     /// <summary>
     /// Left or right hand from <see cref="Handedness"/>. MediaPipe's model expects a mirrored selfie picture; the Eye looks
     /// forward at the back of the hand, which has the same shape as a mirrored palm, so the label is used as it is
-    /// [hypothesis: not yet checked on the glasses].
+    /// ([verified-hw] 2026-12-02, XREAL 1S + Eye: L and R labels on the right hands).
     /// </summary>
     public HandSide Side => Handedness >= 0.5f ? HandSide.Right : HandSide.Left;
 

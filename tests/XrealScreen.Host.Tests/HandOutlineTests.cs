@@ -57,6 +57,18 @@ public class HandOutlineTests
     }
 
     [Fact]
+    public void BuildAll_FarApart_TheExtraDistanceMovesAtThePointerGain()
+    {
+        // 400 camera px apart: the first 2 hand sizes (120 px) at the shape scale (100/60), the other 280 px at 3 px each
+        var outlines = HandOutline.BuildAll([Hand(), Hand(dx: 400)], Calibration, Area, new Point(1100, 600), [(HandGesture.Open, false), (HandGesture.Open, false)], palmLength: 100);
+
+        float gap = outlines[1].Joints[HandJoint.IndexBase].X - outlines[0].Joints[HandJoint.IndexBase].X;
+        Assert.Equal(120 * 100f / 60 + 280 * 3, gap, 1);
+        // the far hand keeps its own size
+        Assert.Equal(100, Distance(outlines[1].Joints[HandJoint.Wrist], outlines[1].Joints[HandJoint.MiddleBase]), 1);
+    }
+
+    [Fact]
     public void Build_MirroredCalibration_MirrorsTheHand()
     {
         var mirrored = Calibration with { A = -Calibration.A, C = 1 - Calibration.C };
