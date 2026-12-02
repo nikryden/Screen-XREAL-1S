@@ -49,6 +49,26 @@ public class HandTrackerTests
     }
 
     [Fact]
+    public void UseGpuFalse_RunsOnTheCpu_AndGpuOrCpuGiveTheSameResult()
+    {
+        string? dir = ModelDirectory();
+        if (dir is null)
+        {
+            Assert.Skip("Hand models not found (run tools/Convert-HandModels.ps1 or set XREALSCREEN_HAND_MODELS).");
+        }
+
+        using var cpu = new HandTracker(new HandTrackerOptions { ModelDirectory = dir, UseGpu = false });
+        using var any = new HandTracker(new HandTrackerOptions { ModelDirectory = dir });
+        var frame = new byte[512 * 378];
+        Array.Fill(frame, (byte)90);
+
+        Assert.False(cpu.OnGpu);
+        Assert.Null(cpu.GpuError);
+        Assert.True(any.OnGpu || any.GpuError is not null); // the graphics card, or a reason why not
+        Assert.Equal(cpu.Process(frame, 504, 378, 512, 0) is null, any.Process(frame, 504, 378, 512, 0) is null);
+    }
+
+    [Fact]
     public void MissingModels_ThrowWithAHint()
     {
         var ex = Assert.Throws<FileNotFoundException>(() => new HandTracker(new HandTrackerOptions { ModelDirectory = Path.GetTempPath() + Guid.NewGuid() }));

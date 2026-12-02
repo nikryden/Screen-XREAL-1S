@@ -21,7 +21,8 @@
     <PackageVersion Include="FalkForge.Core" Version="0.5.0-beta.8" />
     <PackageVersion Include="FalkForge.Compiler.Msi" Version="0.5.0-beta.8" />
     <!-- Hand tracking (M9 E2, ADR-0016) -->
-    <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.31.1" />
+    <!-- DirectML build of ONNX Runtime: hand models on the graphics card (falls back to the CPU); 1.24.4 is its newest release -->
+    <PackageVersion Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <!-- Tests -->
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.0" />

@@ -29,7 +29,7 @@ internal static class HandsCommands
 
     private static Option<int> ThreadsOption() => new("--threads") { Description = "CPU threads per model run.", DefaultValueFactory = _ => 2 };
 
-    private static HandTracker? CreateTracker(string? modelsOption, int threads)
+    private static HandTracker? CreateTracker(string? modelsOption, int threads, bool cpu = false)
     {
         string? models = ResolveModels(modelsOption);
         if (models is null || !HandTracker.ModelsExist(models))
@@ -38,7 +38,9 @@ internal static class HandsCommands
             return null;
         }
 
-        return new HandTracker(new HandTrackerOptions { ModelDirectory = models, Threads = Math.Max(1, threads) });
+        var tracker = new HandTracker(new HandTrackerOptions { ModelDirectory = models, Threads = Math.Max(1, threads), UseGpu = !cpu });
+        Console.WriteLine(tracker.OnGpu ? "Hand models on the graphics card (DirectML)." : $"Hand models on the CPU{(tracker.GpuError is { } e ? $" (graphics card not usable: {e})" : "")}.");
+        return tracker;
     }
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
@@ -53,10 +55,11 @@ internal static class HandsCommands
         var models = ModelsOption();
         var threads = ThreadsOption();
         var hands = new Option<int>("--hands") { Description = "Hands to track, 1 or 2 (2 = as with the hand outlines on; reports how often both were found and the gestures).", DefaultValueFactory = _ => 1 };
-        var command = new Command("eval", "Run hand tracking on a recording; report hand-found rate, pinches and time per frame.") { file, step, phases, models, threads, hands };
+        var cpu = new Option<bool>("--cpu") { Description = "Run the hand models on the CPU instead of the graphics card (to compare)." };
+        var command = new Command("eval", "Run hand tracking on a recording; report hand-found rate, pinches and time per frame.") { file, step, phases, models, threads, hands, cpu };
         command.SetAction(async (parse, ct) =>
         {
-            using var tracker = CreateTracker(parse.GetValue(models), parse.GetValue(threads));
+            using var tracker = CreateTracker(parse.GetValue(models), parse.GetValue(threads), parse.GetValue(cpu));
             if (tracker is null)
             {
                 return 2;

@@ -4,7 +4,7 @@ using XrealScreen.Vision.Hands;
 namespace XrealScreen.Host.Hands;
 
 /// <summary>Snapshot of hand control for status displays.</summary>
-public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0, double SkippedPerSecond = 0);
+public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0, double SkippedPerSecond = 0, bool OnGpu = false);
 
 /// <summary>
 /// Hand control for the app (M9 E3): one <see cref="HandControlEngine"/> on a background task, calibration in a
@@ -211,6 +211,11 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private void OnFrame(HandControlFrame frame)
     {
         var engine = _engine;
+        if (frame.State == HandControlState.Starting && engine?.GpuError is { } gpuError)
+        {
+            Message?.Invoke($"Hand tracking runs on the CPU: the graphics card could not be used ({gpuError}).");
+        }
+
         if (frame.State == HandControlState.Reconnecting)
         {
             Message?.Invoke(_sawCamera
@@ -274,7 +279,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         if (seconds >= 1)
         {
             long skipped = engine?.SkippedFrames ?? 0;
-            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count, Math.Max(0, skipped - _lastSkipped) / seconds);
+            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count, Math.Max(0, skipped - _lastSkipped) / seconds, engine?.OnGpu == true);
             _lastSkipped = skipped;
             _frames = _found = 0;
             _windowStart = now;

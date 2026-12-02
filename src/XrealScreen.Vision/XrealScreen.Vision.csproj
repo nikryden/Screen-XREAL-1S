@@ -4,7 +4,7 @@
   </PropertyGroup>
   <!-- Hand tracking on the XREAL Eye grayscale feed (M9 E2, ADR-0016): MediaPipe hand models on ONNX Runtime. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" />
     <!-- HEVC decoding of the colour camera (Media Foundation; needs the HEVC Video Extension on Windows). -->
     <PackageReference Include="Vortice.MediaFoundation" />
   </ItemGroup>

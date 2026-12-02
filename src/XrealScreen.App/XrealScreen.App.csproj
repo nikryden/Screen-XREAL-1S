@@ -66,4 +66,16 @@
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <!-- Trimming is decided in M7 (Packaging); the template default broke non-self-contained Release builds. -->
   </PropertyGroup>
+
+  <!--
+    Two onnxruntime.dll: ours (Microsoft.ML.OnnxRuntime.DirectML via XrealScreen.Vision, hand models on the graphics
+    card) and Windows ML's (Microsoft.Windows.AI.MachineLearning, pulled in by the Windows App SDK). Both are 1.24
+    builds, so the build cannot pick one (APPX1101). The app does not use Windows ML: keep ours, the tested one.
+  -->
+  <Target Name="DropWindowsMLOnnxRuntime" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(Filename)%(Extension)' == 'onnxruntime.dll'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(Filename)%(Extension)' == 'onnxruntime.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

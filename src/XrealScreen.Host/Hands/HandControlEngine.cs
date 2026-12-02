@@ -81,6 +81,12 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
     /// <summary>How clicks are made; can change while running (calibration uses dwell only).</summary>
     public ClickMode Click { get; set; } = options.PointerOptions.Click;
 
+    /// <summary>True when the hand models run on the graphics card (known once <see cref="RunAsync"/> has started).</summary>
+    public bool OnGpu { get; private set; }
+
+    /// <summary>Why the graphics card is not used (null when it is, or before the start).</summary>
+    public string? GpuError { get; private set; }
+
     /// <summary>Camera frames skipped since the start because tracking was still busy with an earlier one.</summary>
     public long SkippedFrames => Interlocked.Read(ref _skipped.Value);
 
@@ -91,6 +97,8 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
     {
         ArgumentNullException.ThrowIfNull(options);
         using var tracker = new HandTracker(new HandTrackerOptions { ModelDirectory = options.ModelDirectory });
+        OnGpu = tracker.OnGpu;
+        GpuError = tracker.GpuError;
         HandPointer? pointer = null;
         int pointerTrack = 0;
         FrameProcessed?.Invoke(new HandControlFrame(HandControlState.Starting, null, default, null, 0, null));

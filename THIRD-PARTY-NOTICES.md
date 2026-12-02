@@ -18,7 +18,8 @@ one-xr MIT License: Permission is hereby granted, free of charge, to any person 
 | .NET runtime | MIT | Bundled in the self-contained MSIX |
 | CommunityToolkit.Mvvm (and other CommunityToolkit packages) | MIT | NuGet |
 | Vortice.Windows (Direct3D11, DXGI, MediaFoundation, …) | MIT | NuGet |
-| Microsoft.ML.OnnxRuntime | MIT | NuGet (hand tracking, M9) |
+| Microsoft.ML.OnnxRuntime.DirectML | MIT | NuGet (hand tracking, M9) |
+| Microsoft.AI.DirectML (`DirectML.dll`) | Microsoft Software License Terms (redistribution in Windows apps allowed) | NuGet dependency of the above (hand models on the graphics card) |
 | MediaPipe hand landmarker models (converted to ONNX, weights unchanged) | Apache-2.0 | To be bundled with the app with `LICENSE-mediapipe.txt` (M9) |
 | System.CommandLine | MIT | NuGet (tools only) |
 | xUnit | Apache-2.0 | NuGet (tests only, not distributed) |
