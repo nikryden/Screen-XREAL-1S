@@ -39,6 +39,24 @@ public class HandOutlineTests
     }
 
     [Fact]
+    public void BuildAll_TwoHandsTouching_StayTouching_AtTheShapeScale()
+    {
+        // second hand 70 camera px to the right: its thumb side meets the first hand's little finger
+        var first = Hand();
+        var second = Hand(dx: 70);
+
+        var outlines = HandOutline.BuildAll([first, second], Calibration, Area, new Point(1500, 600), [(HandGesture.Open, false), (HandGesture.Open, false)], palmLength: 100);
+
+        Assert.Equal(2, outlines.Count);
+        // gap at the shape scale (100 px palm / 60 camera px), not the pointer's 3 px per camera px (210 px)
+        float gap = outlines[1].Joints[HandJoint.IndexBase].X - outlines[0].Joints[HandJoint.IndexBase].X;
+        Assert.Equal(70 * 100f / 60, gap, 1);
+        Assert.Equal(1500, outlines[0].Joints[HandJoint.IndexBase].X, 3);
+        Assert.True(outlines[0].DrivesPointer);
+        Assert.False(outlines[1].DrivesPointer);
+    }
+
+    [Fact]
     public void Build_MirroredCalibration_MirrorsTheHand()
     {
         var mirrored = Calibration with { A = -Calibration.A, C = 1 - Calibration.C };
@@ -100,9 +118,9 @@ public class HandOutlineTests
     }
 
     /// <summary>An open right hand in the middle of a 1280×720 camera picture, fingers up, wrist → knuckle 60 px.</summary>
-    private static HandResult Hand()
+    private static HandResult Hand(float dx = 0)
     {
-        float cx = 640, cy = 360;
+        float cx = 640 + dx, cy = 360;
         var p = new HandPoint[HandJoint.Count];
         p[0] = new(cx, cy + 60, 0);
         p[1] = new(cx - 18, cy + 42, 0);

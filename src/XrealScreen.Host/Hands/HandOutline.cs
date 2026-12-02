@@ -7,9 +7,10 @@ using XrealScreen.Vision.Hands;
 namespace XrealScreen.Host.Hands;
 
 /// <summary>
-/// One hand as drawn in the glasses (M9, ADR-0016 "Hand outlines"): its 21 joints in virtual-desktop pixels, placed at
-/// the pointer and scaled to a hand-sized shape. Hand control's calibration moves the pointer several screen pixels per
-/// camera pixel, so the joints keep the calibration's direction but not its scale.
+/// One hand as drawn in the glasses (M9, ADR-0016 "Hand outlines"): its 21 joints in virtual-desktop pixels. All hands
+/// of a frame share one placement: the first hand's index knuckle at the pointer, everything else at one hand-sized
+/// scale around it, so hands that touch in the camera touch in the glasses. Hand control's calibration moves the pointer
+/// several screen pixels per camera pixel, so the outlines keep the calibration's direction but not its scale.
 /// </summary>
 /// <param name="Joints">21 joints in virtual-desktop pixels (MediaPipe order).</param>
 /// <param name="FingerRadius">Half a finger's width in pixels.</param>
@@ -20,17 +21,31 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
     /// <summary>Default wrist → middle-finger knuckle length as a part of the target area's height.</summary>
     public const float DefaultPalmFraction = 0.09f;
 
+    /// <summary>Places one hand; see <see cref="BuildAll"/>.</summary>
+    public static HandOutline? Build(HandResult hand, HandCalibration calibration, Rectangle area, Point? pointerAt, HandGesture gesture, bool pressed, float palmLength) =>
+        BuildAll([hand], calibration, area, pointerAt, [(gesture, pressed)], palmLength) is [var one] ? one : null;
+
     /// <summary>
-    /// Places <paramref name="hand"/> in <paramref name="area"/>: the index knuckle (the point hand control follows) goes to
-    /// <paramref name="pointerAt"/> when given, otherwise to where <paramref name="calibration"/> maps it.
+    /// Places the hands of one frame in <paramref name="area"/>. The first hand's index knuckle (the point hand control
+    /// follows) goes to <paramref name="pointerAt"/> when given, otherwise to where <paramref name="calibration"/> maps
+    /// it; the other hands keep their camera offset from it at the same scale as the hand shapes, so the distance
+    /// between the hands looks like it does in the camera (user, 2026-12-02: touching hands were drawn ~10 cm apart
+    /// when each hand was placed by the calibration).
     /// </summary>
-    /// <param name="palmLength">Wrist → middle-finger knuckle length in pixels (the outline's size).</param>
-    /// <returns>Null when the calibration or the hand has no size.</returns>
-    public static HandOutline? Build(HandResult hand, HandCalibration calibration, Rectangle area, Point? pointerAt, HandGesture gesture, bool pressed, float palmLength)
+    /// <param name="states">Gesture and pressed state per hand, in the order of <paramref name="hands"/>.</param>
+    /// <param name="palmLength">Wrist → middle-finger knuckle length in pixels for a hand of average size in this frame.</param>
+    /// <returns>Empty when there are no hands or the calibration or the hands have no size.</returns>
+    public static IReadOnlyList<HandOutline> BuildAll(IReadOnlyList<HandResult> hands, HandCalibration calibration, Rectangle area, Point? pointerAt, IReadOnlyList<(HandGesture Gesture, bool Pressed)> states, float palmLength)
     {
-        ArgumentNullException.ThrowIfNull(hand);
+        ArgumentNullException.ThrowIfNull(hands);
         ArgumentNullException.ThrowIfNull(calibration);
-        var (ax, ay) = HandPointer.Anchor(hand);
+        ArgumentNullException.ThrowIfNull(states);
+        if (hands.Count == 0)
+        {
+            return [];
+        }
+
+        var (ax, ay) = HandPointer.Anchor(hands[0]);
         float w = Math.Max(1, area.Width - 1), h = Math.Max(1, area.Height - 1);
         PointF anchor;
         if (pointerAt is { } p)
@@ -47,24 +62,38 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
         float l00 = (float)calibration.A * w, l01 = (float)calibration.B * w;
         float l10 = (float)calibration.D * h, l11 = (float)calibration.E * h;
         float gain = MathF.Sqrt(MathF.Abs(l00 * l11 - l01 * l10));
-        var wrist = hand.Landmarks[HandJoint.Wrist];
-        var knuckle = hand.Landmarks[HandJoint.MiddleBase];
-        // 3D length: turning the hand towards the camera does not blow the outline up
-        float handSize = MathF.Sqrt((knuckle.X - wrist.X) * (knuckle.X - wrist.X) + (knuckle.Y - wrist.Y) * (knuckle.Y - wrist.Y) + (knuckle.Z - wrist.Z) * (knuckle.Z - wrist.Z));
+        float handSize = hands.Average(Size3D);
         if (!(gain > 0) || !(handSize > 0) || !float.IsFinite(anchor.X) || !float.IsFinite(anchor.Y))
         {
-            return null;
+            return [];
         }
 
+        // one scale for all hands: a nearer (bigger) hand is drawn bigger, and the gap between the hands is kept
         float k = palmLength / (gain * handSize);
-        var joints = new PointF[hand.Landmarks.Length];
-        for (int j = 0; j < joints.Length; j++)
+        var outlines = new List<HandOutline>(hands.Count);
+        for (int i = 0; i < hands.Count; i++)
         {
-            float dx = hand.Landmarks[j].X - ax, dy = hand.Landmarks[j].Y - ay;
-            joints[j] = new PointF(anchor.X + k * (l00 * dx + l01 * dy), anchor.Y + k * (l10 * dx + l11 * dy));
+            var hand = hands[i];
+            var joints = new PointF[hand.Landmarks.Length];
+            for (int j = 0; j < joints.Length; j++)
+            {
+                float dx = hand.Landmarks[j].X - ax, dy = hand.Landmarks[j].Y - ay;
+                joints[j] = new PointF(anchor.X + k * (l00 * dx + l01 * dy), anchor.Y + k * (l10 * dx + l11 * dy));
+            }
+
+            var (gesture, pressed) = i < states.Count ? states[i] : (HandGesture.Relaxed, false);
+            outlines.Add(new HandOutline(joints, palmLength * 0.10f, hand.Side, gesture, pressed, i == 0 && pointerAt is not null));
         }
 
-        return new HandOutline(joints, palmLength * 0.10f, hand.Side, gesture, pressed, pointerAt is not null);
+        return outlines;
+    }
+
+    /// <summary>Wrist → middle-finger knuckle in 3D: turning the hand towards the camera does not blow the outline up.</summary>
+    private static float Size3D(HandResult hand)
+    {
+        var wrist = hand.Landmarks[HandJoint.Wrist];
+        var knuckle = hand.Landmarks[HandJoint.MiddleBase];
+        return MathF.Sqrt((knuckle.X - wrist.X) * (knuckle.X - wrist.X) + (knuckle.Y - wrist.Y) * (knuckle.Y - wrist.Y) + (knuckle.Z - wrist.Z) * (knuckle.Z - wrist.Z));
     }
 
     /// <summary>Short label, e.g. "R · Pinch".</summary>

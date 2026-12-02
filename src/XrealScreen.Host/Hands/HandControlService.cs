@@ -374,8 +374,10 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
 
         var calibration = engine.Calibration ?? DefaultMapping();
         float palm = HandOutline.DefaultPalmFraction * _area.Height;
-        var outlines = new List<HandOutline>(frame.Hands.Count);
-        for (int i = 0; i < Math.Min(frame.Hands.Count, _gestures.Length); i++)
+        int count = Math.Min(frame.Hands.Count, _gestures.Length);
+        var hands = new List<HandResult>(count);
+        var states = new List<(HandGesture, bool)>(count);
+        for (int i = 0; i < count; i++)
         {
             var hand = frame.Hands[i];
             if (_gestureTracks[i] != hand.TrackId)
@@ -385,14 +387,12 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             }
 
             var gesture = _gestures[i].Update(HandGestureClassifier.Classify(hand));
-            bool pointerHand = i == 0;
-            bool pressed = pointerHand ? _buttonDown : gesture == HandGesture.Pinch;
-            if (HandOutline.Build(hand, calibration, _area, pointerHand ? frame.ScreenPoint : null, gesture, pressed, palm) is { } outline)
-            {
-                outlines.Add(outline);
-            }
+            hands.Add(hand);
+            states.Add((gesture, i == 0 ? _buttonDown : gesture == HandGesture.Pinch));
         }
 
+        // the first hand sits at the pointer; the other keeps its real distance to it (same scale as the shapes)
+        var outlines = HandOutline.BuildAll(hands, calibration, _area, frame.ScreenPoint, states, palm);
         overlay.Show(outlines);
     }
 

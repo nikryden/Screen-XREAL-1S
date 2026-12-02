@@ -48,7 +48,7 @@
                         IsOn="{x:Bind Hands.ShowHands, Mode=TwoWay}"
                         OffContent="Off"
                         OnContent="On - left and right hand, with their gesture" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="The hand that moves the pointer is drawn at the pointer; the other hand where calibration places it. Labels show L or R and the gesture: Open, Point, Pinch or Fist. A pinch or a held click turns the hand blue. Needs a well-lit room; tracking two hands costs more CPU." />
+                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="The hand that moves the pointer is drawn at the pointer; the other hand beside it, as far away as it really is. Labels show L or R and the gesture: Open, Point, Pinch or Fist. A pinch or a held click turns the hand blue. Needs a well-lit room; tracking two hands costs more CPU." />
                     <Button Command="{x:Bind Hands.ShowHandsOnlyCommand}" Content="Show hands only (pointer stays still)" />
                 </StackPanel>
             </Border>
