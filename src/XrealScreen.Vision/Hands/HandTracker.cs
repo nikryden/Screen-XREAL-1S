@@ -27,19 +27,27 @@ public sealed record HandTrackerOptions
 
     public float SmoothBeta { get; init; } = 0.02f;
 
+    /// <summary>Hands to follow at the start, 1 or 2 (<see cref="HandTracker.MaxHands"/> can change it later).</summary>
+    public int MaxHands { get; init; } = 1;
+
+    /// <summary>While fewer than the wanted hands are tracked, look for another one every this many frames (the palm detector costs about one landmark run).</summary>
+    public int SearchInterval { get; init; } = 3;
+
     /// <summary>CPU threads per model run; 1–2 keeps the rest of the PC responsive.</summary>
     public int Threads { get; init; } = 2;
 }
 
 /// <summary>
-/// Single-hand tracker on 8-bit grayscale camera frames (ADR-0016): blur → palm detection (only when no hand is
-/// tracked) → 21 landmarks in the hand region → region for the next frame. Not thread-safe: one caller at a time.
+/// Hand tracker on 8-bit grayscale camera frames (ADR-0016): blur → palm detection (only while fewer than
+/// <see cref="MaxHands"/> hands are tracked) → 21 landmarks in each hand region → regions for the next frame.
+/// Follows one hand unless <see cref="MaxHands"/> is raised. Not thread-safe: one caller at a time.
 /// </summary>
 public sealed class HandTracker : IDisposable
 {
     public const string PalmModelFile = "palm.onnx";
     public const string LandmarkModelFile = "landmarks.onnx";
     private const int LandmarkInputSize = 224;
+    private const float HandednessSmoothing = 0.3f;
 
     private readonly HandTrackerOptions _options;
     private readonly InferenceSession _palm;
@@ -47,9 +55,11 @@ public sealed class HandTracker : IDisposable
     private readonly RunOptions _runOptions = new();
     private readonly float[] _palmInput = new float[PalmDecoder.InputSize * PalmDecoder.InputSize * 3];
     private readonly float[] _landmarkInput = new float[LandmarkInputSize * LandmarkInputSize * 3];
-    private readonly OneEuroFilter[] _filters;
+    private readonly List<Track> _tracks = [];
     private float[] _blurred = [];
-    private RotatedRect? _region;
+    private int _framesSinceSearch;
+    private int _nextTrackId = 1;
+    private int _maxHands = 1;
 
     public HandTracker(HandTrackerOptions options)
     {
@@ -58,12 +68,26 @@ public sealed class HandTracker : IDisposable
         using var sessionOptions = new SessionOptions { IntraOpNumThreads = options.Threads, InterOpNumThreads = 1 };
         _palm = new InferenceSession(ModelPath(options.ModelDirectory, PalmModelFile), sessionOptions);
         _landmarks = new InferenceSession(ModelPath(options.ModelDirectory, LandmarkModelFile), sessionOptions);
-        _filters = [.. Enumerable.Range(0, HandJoint.Count * 2).Select(_ => new OneEuroFilter(options.SmoothMinCutoffHz, options.SmoothBeta))];
+        MaxHands = options.MaxHands;
     }
 
     /// <summary>True when both model files exist in <paramref name="directory"/>.</summary>
     public static bool ModelsExist(string directory) =>
         File.Exists(Path.Combine(directory, PalmModelFile)) && File.Exists(Path.Combine(directory, LandmarkModelFile));
+
+    /// <summary>How many hands to follow, 1 or 2; may change between frames (lowering it drops the newest hands).</summary>
+    public int MaxHands
+    {
+        get => _maxHands;
+        set
+        {
+            _maxHands = Math.Clamp(value, 1, 2);
+            if (_tracks.Count > _maxHands)
+            {
+                _tracks.RemoveRange(_maxHands, _tracks.Count - _maxHands);
+            }
+        }
+    }
 
     /// <summary>Time split of the last frame.</summary>
     public HandTiming LastTiming { get; private set; }
@@ -71,8 +95,15 @@ public sealed class HandTracker : IDisposable
     /// <summary>Palm detector runs since creation (each one costs about as much as a landmark run).</summary>
     public int PalmRuns { get; private set; }
 
-    /// <summary>Tracks the hand in one frame; returns null when no hand is found.</summary>
-    public HandResult? Process(ReadOnlySpan<byte> pixels, int width, int height, int stride, ulong timestampNs)
+    /// <summary>Tracks the hands in one frame; returns the first (longest-tracked) hand, or null when no hand is found.</summary>
+    public HandResult? Process(ReadOnlySpan<byte> pixels, int width, int height, int stride, ulong timestampNs) =>
+        ProcessHands(pixels, width, height, stride, timestampNs) is [var first, ..] ? first : null;
+
+    /// <summary>
+    /// Tracks up to <see cref="MaxHands"/> hands in one frame. The list is in tracking order: the hand followed longest
+    /// comes first and keeps its <see cref="HandResult.TrackId"/> while it stays in view.
+    /// </summary>
+    public IReadOnlyList<HandResult> ProcessHands(ReadOnlySpan<byte> pixels, int width, int height, int stride, ulong timestampNs)
     {
         if (_blurred.Length != width * height)
         {
@@ -83,44 +114,71 @@ public sealed class HandTracker : IDisposable
         ImageOps.Blur3x3(pixels, width, height, stride, _blurred);
         double blurMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         double palmMs = 0;
-        bool fromDetection = false;
-        if (_region is null)
+
+        // look for hands every frame while none is tracked, otherwise every few frames for one more
+        _framesSinceSearch++;
+        if (_tracks.Count == 0 || (_tracks.Count < _maxHands && _framesSinceSearch >= _options.SearchInterval))
         {
-            fromDetection = true;
+            _framesSinceSearch = 0;
             long t1 = Stopwatch.GetTimestamp();
-            _region = DetectPalm(width, height);
-            palmMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
-            if (_region is null)
+            foreach (var region in DetectPalms(width, height, _maxHands))
             {
-                LastTiming = new HandTiming(blurMs, palmMs, 0);
-                ResetFilters();
-                return null;
+                if (_tracks.Count < _maxHands && !_tracks.Exists(t => HandRoi.SameHand(t.Region, region)))
+                {
+                    _tracks.Add(new Track(region, _nextTrackId++, _options));
+                }
             }
+
+            palmMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
         }
 
         long t2 = Stopwatch.GetTimestamp();
-        var (raw, presence, handedness) = RunLandmarks(width, height, _region.Value);
-        LastTiming = new HandTiming(blurMs, palmMs, Stopwatch.GetElapsedTime(t2).TotalMilliseconds);
-        if (presence < _options.MinPresence)
+        var results = new List<HandResult>(_tracks.Count);
+        for (int i = 0; i < _tracks.Count; i++)
         {
-            _region = null;
-            ResetFilters();
-            return null;
+            var track = _tracks[i];
+            var (raw, presence, handedness) = RunLandmarks(width, height, track.Region);
+            RotatedRect? next = presence < _options.MinPresence ? null : HandRoi.FromLandmarks(raw);
+
+            // a hand that is lost, or that a longer-tracked hand's region has landed on, stops being tracked
+            if (next is not { } nextRegion || IsTrackedEarlier(i, nextRegion))
+            {
+                _tracks.RemoveAt(i--);
+                continue;
+            }
+
+            track.Handedness = track.Frames == 0 ? handedness : track.Handedness + HandednessSmoothing * (handedness - track.Handedness);
+            var region = track.Region;
+            bool fromDetection = track.Frames == 0;
+            track.Frames++;
+            track.Region = nextRegion;
+            results.Add(new HandResult(_options.Smooth ? track.Smooth(raw, timestampNs) : raw, presence, track.Handedness, region, fromDetection, timestampNs)
+            {
+                TrackId = track.Id,
+            });
         }
 
-        var region = _region.Value;
-        _region = HandRoi.FromLandmarks(raw);
-        return new HandResult(_options.Smooth ? Smooth(raw, timestampNs) : raw, presence, handedness, region, fromDetection, timestampNs);
+        LastTiming = new HandTiming(blurMs, palmMs, Stopwatch.GetElapsedTime(t2).TotalMilliseconds);
+        return results;
     }
 
-    /// <summary>Forgets the tracked hand (next frame runs the palm detector).</summary>
-    public void Reset()
+    /// <summary>Forgets the tracked hands (next frame runs the palm detector).</summary>
+    public void Reset() => _tracks.Clear();
+
+    private bool IsTrackedEarlier(int index, RotatedRect region)
     {
-        _region = null;
-        ResetFilters();
+        for (int j = 0; j < index; j++)
+        {
+            if (HandRoi.SameHand(_tracks[j].Region, region))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private RotatedRect? DetectPalm(int width, int height)
+    private List<RotatedRect> DetectPalms(int width, int height, int maxCount)
     {
         PalmRuns++;
         var letterbox = HandRoi.Letterbox(width, height);
@@ -128,8 +186,8 @@ public sealed class HandTracker : IDisposable
         using var input = OrtValue.CreateTensorValueFromMemory(_palmInput, [1, PalmDecoder.InputSize, PalmDecoder.InputSize, 3]);
         using var outputs = _palm.Run(_runOptions, [_palm.InputNames[0]], [input], _palm.OutputNames);
         // outputs: regressors [1, 2016, 18], score logits [1, 2016, 1]
-        var palm = PalmDecoder.Decode(outputs[0].GetTensorDataAsSpan<float>(), outputs[1].GetTensorDataAsSpan<float>(), _options.MinPalmScore);
-        return palm is null ? null : HandRoi.FromPalm(palm, letterbox);
+        var palms = PalmDecoder.DecodeAll(outputs[0].GetTensorDataAsSpan<float>(), outputs[1].GetTensorDataAsSpan<float>(), _options.MinPalmScore, maxCount);
+        return [.. palms.Select(p => HandRoi.FromPalm(p, letterbox))];
     }
 
     private (HandPoint[] Landmarks, float Presence, float Handedness) RunLandmarks(int width, int height, RotatedRect region)
@@ -151,23 +209,30 @@ public sealed class HandTracker : IDisposable
         return (landmarks, presence, handedness);
     }
 
-    private HandPoint[] Smooth(HandPoint[] raw, ulong timestampNs)
+    /// <summary>One followed hand: its region for the next frame and its own smoothing filters.</summary>
+    private sealed class Track(RotatedRect region, int id, HandTrackerOptions options)
     {
-        double t = timestampNs / 1e9;
-        var smoothed = new HandPoint[raw.Length];
-        for (int j = 0; j < raw.Length; j++)
-        {
-            smoothed[j] = new HandPoint(_filters[2 * j].Filter(raw[j].X, t), _filters[2 * j + 1].Filter(raw[j].Y, t), raw[j].Z);
-        }
+        private readonly OneEuroFilter[] _filters =
+            [.. Enumerable.Range(0, HandJoint.Count * 2).Select(_ => new OneEuroFilter(options.SmoothMinCutoffHz, options.SmoothBeta))];
 
-        return smoothed;
-    }
+        public RotatedRect Region { get; set; } = region;
 
-    private void ResetFilters()
-    {
-        foreach (var f in _filters)
+        public int Id { get; } = id;
+
+        public int Frames { get; set; }
+
+        public float Handedness { get; set; }
+
+        public HandPoint[] Smooth(HandPoint[] raw, ulong timestampNs)
         {
-            f.Reset();
+            double t = timestampNs / 1e9;
+            var smoothed = new HandPoint[raw.Length];
+            for (int j = 0; j < raw.Length; j++)
+            {
+                smoothed[j] = new HandPoint(_filters[2 * j].Filter(raw[j].X, t), _filters[2 * j + 1].Filter(raw[j].Y, t), raw[j].Z);
+            }
+
+            return smoothed;
         }
     }
 

@@ -4,12 +4,13 @@ using XrealScreen.Vision.Hands;
 namespace XrealScreen.Host.Hands;
 
 /// <summary>Snapshot of hand control for status displays.</summary>
-public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating);
+public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0);
 
 /// <summary>
 /// Hand control for the app (M9 E3): one <see cref="HandControlEngine"/> on a background task, calibration in a
 /// <see cref="HandTargetWindow"/> on the target area, statistics per second. The Eye camera socket is open only
-/// while it runs; <see cref="StopAsync"/> closes it. Starts with a calibration when no usable one is saved.
+/// while it runs; <see cref="StopAsync"/> closes it. Starts with a calibration when no usable one is saved (unless
+/// it only shows the hands). With <see cref="ShowHands"/> both hands are drawn as outlines in a <see cref="HandOverlay"/>.
 /// </summary>
 public sealed class HandControlService(HandCalibrationStore? store = null) : IAsyncDisposable
 {
@@ -28,6 +29,11 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private bool _closingWindow;
     private bool _buttonDown;
     private ClickMode _click = ClickMode.Both;
+    private HandOverlay? _overlay;
+    private bool _showHands;
+    private bool _movePointer = true;
+    private readonly HandGestureFilter[] _gestures = [new(), new()];
+    private readonly int[] _gestureTracks = new int[2];
 
     // statistics, written on the engine thread
     private long _windowStart = Environment.TickCount64;
@@ -50,6 +56,28 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
 
     private HandCameraKind _camera = HandCameraKind.Colour;
 
+    /// <summary>False when it was started to show the hands only: the pointer is never moved.</summary>
+    public bool MovesPointer => _movePointer;
+
+    /// <summary>
+    /// Draws both hands as outlines in the target area (tracks two hands; the first one moves the pointer). Can change
+    /// while running. Always on when started with <c>movePointer: false</c>.
+    /// </summary>
+    public bool ShowHands
+    {
+        get => _showHands;
+        set
+        {
+            _showHands = value;
+            if (IsRunning)
+            {
+                ApplyOverlay();
+            }
+        }
+    }
+
+    private bool OverlayWanted => _showHands || !_movePointer;
+
     /// <summary>How clicks are made (calibration uses dwell only while it runs).</summary>
     public ClickMode Click
     {
@@ -65,8 +93,9 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     }
 
     /// <summary>Starts hand control on <paramref name="targetArea"/> (virtual-desktop pixels).</summary>
+    /// <param name="movePointer">False = only show the hands as outlines (no pointer, no clicks, no calibration unless asked).</param>
     /// <exception cref="InvalidOperationException">The hand models are missing or it already runs.</exception>
-    public void Start(Rectangle targetArea, bool calibrate, HandCameraKind camera = HandCameraKind.Colour)
+    public void Start(Rectangle targetArea, bool calibrate, HandCameraKind camera = HandCameraKind.Colour, bool movePointer = true)
     {
         if (IsRunning)
         {
@@ -89,13 +118,17 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             Camera = camera,
         });
         engine.FrameProcessed += OnFrame;
+        _movePointer = movePointer;
+        engine.OutputEnabled = movePointer;
+        engine.MaxHands = OverlayWanted ? 2 : 1;
         _engine = engine;
         _sawCamera = false;
         _status = new(true, HandControlState.Starting, 0, 0, 0, false);
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         _run = Task.Run(() => RunAsync(engine, token), CancellationToken.None);
-        if (calibrate || saved is null)
+        ApplyOverlay();
+        if (calibrate || (saved is null && movePointer))
         {
             Calibrate();
         }
@@ -163,6 +196,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         finally
         {
             CloseWindow();
+            CloseOverlay();
             _engine = null;
             _cts?.Dispose();
             _cts = null;
@@ -208,6 +242,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             window.SetHandPoint(frame.ScreenPoint is { } sp ? new Point(sp.X - _area.X, sp.Y - _area.Y) : null, frame.Output.DwellProgress, frame.Output.ClickWait, frame.Output.DwellNeedsMove);
             window.SetHand(frame.Camera, frame.Hand, frame.Hand?.PinchRatio ?? float.NaN, _buttonDown, engine?.Calibration); // camera inset + skeleton
         }
+        DrawHands(frame, engine);
         HandCalibrationOutcome? outcome;
         lock (_gate)
         {
@@ -235,13 +270,13 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         double seconds = (now - _windowStart) / 1000.0;
         if (seconds >= 1)
         {
-            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true);
+            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count);
             _frames = _found = 0;
             _windowStart = now;
         }
         else if (_status.State != frame.State)
         {
-            _status = _status with { State = frame.State, Calibrating = _calibration?.Active == true };
+            _status = _status with { State = frame.State, Calibrating = _calibration?.Active == true, HandsInView = frame.Hands.Count };
         }
     }
 
@@ -254,7 +289,111 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
 
         engine.Calibration = calibration ?? DefaultMapping();
         engine.Click = _click;
-        engine.OutputEnabled = true;
+        engine.OutputEnabled = _movePointer;
+    }
+
+    /// <summary>Opens or closes the outline overlay to match <see cref="ShowHands"/> (on the calling thread).</summary>
+    private void ApplyOverlay()
+    {
+        bool wanted = OverlayWanted && IsRunning;
+        if (_engine is { } engine)
+        {
+            engine.MaxHands = wanted ? 2 : 1;
+        }
+
+        if (!wanted)
+        {
+            CloseOverlay();
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_overlay is not null)
+            {
+                return;
+            }
+        }
+
+        HandOverlay overlay;
+        try
+        {
+            overlay = HandOverlay.Open(_area);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Message?.Invoke(ex.Message);
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_overlay is null)
+            {
+                _overlay = overlay;
+                return;
+            }
+        }
+
+        overlay.Dispose();
+    }
+
+    private void CloseOverlay()
+    {
+        HandOverlay? overlay;
+        lock (_gate)
+        {
+            overlay = _overlay;
+            _overlay = null;
+        }
+
+        overlay?.Dispose();
+    }
+
+    /// <summary>Engine thread: outlines for every tracked hand; none while the calibration window is up.</summary>
+    private void DrawHands(HandControlFrame frame, HandControlEngine? engine)
+    {
+        HandOverlay? overlay;
+        bool calibrating;
+        lock (_gate)
+        {
+            overlay = _overlay;
+            calibrating = _calibration is { Active: true } || _window is not null;
+        }
+
+        if (overlay is null || engine is null)
+        {
+            return;
+        }
+
+        if (calibrating || frame.Hands.Count == 0)
+        {
+            overlay.Clear();
+            return;
+        }
+
+        var calibration = engine.Calibration ?? DefaultMapping();
+        float palm = HandOutline.DefaultPalmFraction * _area.Height;
+        var outlines = new List<HandOutline>(frame.Hands.Count);
+        for (int i = 0; i < Math.Min(frame.Hands.Count, _gestures.Length); i++)
+        {
+            var hand = frame.Hands[i];
+            if (_gestureTracks[i] != hand.TrackId)
+            {
+                _gestureTracks[i] = hand.TrackId;
+                _gestures[i].Reset();
+            }
+
+            var gesture = _gestures[i].Update(HandGestureClassifier.Classify(hand));
+            bool pointerHand = i == 0;
+            bool pressed = pointerHand ? _buttonDown : gesture == HandGesture.Pinch;
+            if (HandOutline.Build(hand, calibration, _area, pointerHand ? frame.ScreenPoint : null, gesture, pressed, palm) is { } outline)
+            {
+                outlines.Add(outline);
+            }
+        }
+
+        overlay.Show(outlines);
     }
 
     private HandCalibration DefaultMapping()

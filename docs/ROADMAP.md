@@ -90,6 +90,7 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | Docs: README + website (en/sv) for screen hotkeys, Device page, hand control; 2 screenshots (serial blanked), privacy policy, FAQ; budget ≤ 150k / ≤ 40k — new input 153 % over: the resumed session re-cached the whole conversation (~300k) before any work; output under budget | 2026-11-29 | 32 | 379,247 | 11,970,156 | 21,947 |
 | Docs: page screenshots in the Stage look (7 pages, serial blanked), README + website text; budget ≤ 60k / ≤ 15k — under budget | 2026-11-29 | 11 | 11,828 | 4,539,711 | 6,544 |
 | Fix: UltraWide by the native mode (2048×1080 in 32:9 read as Off; Core/Host/App/engine, tests, docs); no budget set up front (user bug report) | 2026-11-28 | 19 | 25,345 | 2,526,989 | 13,213 |
+| E11 hand outlines (tracker 2 hands, gestures, overlay, Hands page, CLI, 23 tests, desktop check, docs); no budget set up front (user feature request) | 2026-12-02 | 55 | 190,489 | 7,910,391 | 90,618 |
 
 **E0 Camera feed foundation**
 Built (2026-10-29, `feature/eye-camera-e0`): `EyeFrameFramer`, pooled `EyeFrame`, `XrealEyeCameraSource` (reconnect is left to the caller, like `XrealOneImuSource`) and `.xrcam` (`XrcamWriter`/`XrcamReader`) in `Device.XrealOne`; `xrs camera snapshot | record | live`; tests on synthetic frames (no real room images in the repo); **glasses info**: `ControlWire` + `XrealControlClient` (port 52999, read-only GETs) + `GlassesInfo`/`GlassesCalibration` → `xrs device info` and a **Glasses** card on the app's Device page (software + DSP version, serial number, cameras with field of view, calibration date) — **no update check**.
@@ -157,6 +158,12 @@ Deliverables: read-only first — **passive** comparison with Gesture Control on
 - [ ] The setting behind the frame rate is found, or ruled out for the ports we can reach
 - [ ] If found: 60 fps for 5 min with Gesture Control off, 0 dropped frames, and the glasses' own pinch does nothing
 - [ ] The glasses are back to their original setting after the test and after an app crash (verified by reading it back)
+
+**E11 Hand outlines in the glasses (user request 2026-12-02, ADR-0016 update)**
+Built (2026-12-02, `feature/hand-outlines`): `HandTracker.MaxHands` (1–2, `ProcessHands`, `TrackId`, averaged handedness, `PalmDecoder.DecodeAll`, `HandRoi.SameHand`), `HandGestureClassifier` + `HandGestureFilter` (open / point / pinch / fist / relaxed), `Host.Hands.HandOutline` (placement at the pointer) + `HandOutlineRenderer` (white edge, faint fill, blue when pinching or holding the button, pinch dot, "R · Pinch" label) + `HandOverlay` (layered windows), `HandControlService.ShowHands` and `movePointer: false`; Hands page toggle "Draw both hands as outlines" (saved as `HandShowOutlines` in `app.json`) and button "Show hands only"; `xrs hands eval --hands 2`. [verified-local] overlay windows on the desktop (screenshot, 2.3 ms drawing per hand); 23 tests.
+- [ ] On the glasses: both hands drawn with the right L/R label and gesture, pointer hand on the pointer, ≥ 90 % of frames with both hands in a lit room
+- [ ] Hand control with outlines on: target test not worse than without; CPU of two hands measured
+- [ ] Toggle off = one hand tracked again and no overlay window left
 
 ## Later
 - Glasses-side reprojection for App head tracking: XREAL renders SBS 3840×1080@60 with 75 ms prediction and 5 % overfill and writes per-frame pose metadata into the top pixel row so the glasses warp to the latest pose (`xreal-sdk-reference.md` §2); needs the metadata format

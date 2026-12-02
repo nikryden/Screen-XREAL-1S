@@ -25,6 +25,30 @@ public class HandTrackerTests
     }
 
     [Fact]
+    public void TwoHands_NoHandInView_SearchesEveryFrame_AndReturnsAnEmptyList()
+    {
+        string? dir = ModelDirectory();
+        if (dir is null)
+        {
+            Assert.Skip("Hand models not found (run tools/Convert-HandModels.ps1 or set XREALSCREEN_HAND_MODELS).");
+        }
+
+        using var tracker = new HandTracker(new HandTrackerOptions { ModelDirectory = dir, MaxHands = 2 });
+        var frame = new byte[512 * 378];
+        Array.Fill(frame, (byte)90);
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Empty(tracker.ProcessHands(frame, 504, 378, 512, (ulong)i * 66_000_000));
+        }
+
+        Assert.Equal(3, tracker.PalmRuns);
+        Assert.Equal(2, tracker.MaxHands);
+        tracker.MaxHands = 5;
+        Assert.Equal(2, tracker.MaxHands); // at most two
+    }
+
+    [Fact]
     public void MissingModels_ThrowWithAHint()
     {
         var ex = Assert.Throws<FileNotFoundException>(() => new HandTracker(new HandTrackerOptions { ModelDirectory = Path.GetTempPath() + Guid.NewGuid() }));

@@ -1,0 +1,244 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using XrealScreen.Vision.Hands;
+
+namespace XrealScreen.Host.Hands;
+
+/// <summary>
+/// One hand as drawn in the glasses (M9, ADR-0016 "Hand outlines"): its 21 joints in virtual-desktop pixels, placed at
+/// the pointer and scaled to a hand-sized shape. Hand control's calibration moves the pointer several screen pixels per
+/// camera pixel, so the joints keep the calibration's direction but not its scale.
+/// </summary>
+/// <param name="Joints">21 joints in virtual-desktop pixels (MediaPipe order).</param>
+/// <param name="FingerRadius">Half a finger's width in pixels.</param>
+/// <param name="Pressed">The hand holds the button down (pointer hand) or pinches (other hand).</param>
+/// <param name="DrivesPointer">This hand moves the pointer.</param>
+public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide Side, HandGesture Gesture, bool Pressed, bool DrivesPointer)
+{
+    /// <summary>Default wrist → middle-finger knuckle length as a part of the target area's height.</summary>
+    public const float DefaultPalmFraction = 0.09f;
+
+    /// <summary>
+    /// Places <paramref name="hand"/> in <paramref name="area"/>: the index knuckle (the point hand control follows) goes to
+    /// <paramref name="pointerAt"/> when given, otherwise to where <paramref name="calibration"/> maps it.
+    /// </summary>
+    /// <param name="palmLength">Wrist → middle-finger knuckle length in pixels (the outline's size).</param>
+    /// <returns>Null when the calibration or the hand has no size.</returns>
+    public static HandOutline? Build(HandResult hand, HandCalibration calibration, Rectangle area, Point? pointerAt, HandGesture gesture, bool pressed, float palmLength)
+    {
+        ArgumentNullException.ThrowIfNull(hand);
+        ArgumentNullException.ThrowIfNull(calibration);
+        var (ax, ay) = HandPointer.Anchor(hand);
+        float w = Math.Max(1, area.Width - 1), h = Math.Max(1, area.Height - 1);
+        PointF anchor;
+        if (pointerAt is { } p)
+        {
+            anchor = p;
+        }
+        else
+        {
+            var (u, v) = calibration.Map(ax, ay);
+            anchor = new PointF(area.X + (float)u * w, area.Y + (float)v * h);
+        }
+
+        // linear part of the calibration in pixels per camera pixel; its mean gain is removed so only direction stays
+        float l00 = (float)calibration.A * w, l01 = (float)calibration.B * w;
+        float l10 = (float)calibration.D * h, l11 = (float)calibration.E * h;
+        float gain = MathF.Sqrt(MathF.Abs(l00 * l11 - l01 * l10));
+        var wrist = hand.Landmarks[HandJoint.Wrist];
+        var knuckle = hand.Landmarks[HandJoint.MiddleBase];
+        // 3D length: turning the hand towards the camera does not blow the outline up
+        float handSize = MathF.Sqrt((knuckle.X - wrist.X) * (knuckle.X - wrist.X) + (knuckle.Y - wrist.Y) * (knuckle.Y - wrist.Y) + (knuckle.Z - wrist.Z) * (knuckle.Z - wrist.Z));
+        if (!(gain > 0) || !(handSize > 0) || !float.IsFinite(anchor.X) || !float.IsFinite(anchor.Y))
+        {
+            return null;
+        }
+
+        float k = palmLength / (gain * handSize);
+        var joints = new PointF[hand.Landmarks.Length];
+        for (int j = 0; j < joints.Length; j++)
+        {
+            float dx = hand.Landmarks[j].X - ax, dy = hand.Landmarks[j].Y - ay;
+            joints[j] = new PointF(anchor.X + k * (l00 * dx + l01 * dy), anchor.Y + k * (l10 * dx + l11 * dy));
+        }
+
+        return new HandOutline(joints, palmLength * 0.10f, hand.Side, gesture, pressed, pointerAt is not null);
+    }
+
+    /// <summary>Short label, e.g. "R · Pinch".</summary>
+    public string Label => (Side == HandSide.Right ? "R" : "L") + Gesture switch
+    {
+        HandGesture.Open => " · Open",
+        HandGesture.Point => " · Point",
+        HandGesture.Pinch => " · Pinch",
+        HandGesture.Fist => " · Fist",
+        _ => "",
+    };
+}
+
+/// <summary>Draws a <see cref="HandOutline"/> as a white outline with a faint fill (black is see-through in the glasses).</summary>
+public static class HandOutlineRenderer
+{
+    /// <summary>Accent for a pinch or a held button.</summary>
+    public static readonly Color Accent = Color.FromArgb(79, 195, 247);
+
+    /// <summary>Outline width in pixels.</summary>
+    internal const float Edge = 3f;
+
+    private const byte EdgeAlpha = 240;
+    private const byte FillAlpha = 46;
+    private const byte PressedFillAlpha = 96;
+
+    // finger bones (thumb first); the palm is drawn as a polygon
+    private static readonly (int A, int B, float Width)[] FingerBones =
+    [
+        (1, 2, 1.1f), (2, 3, 1.05f), (3, 4, 1f),
+        (5, 6, 1f), (6, 7, 0.95f), (7, 8, 0.9f),
+        (9, 10, 1f), (10, 11, 0.95f), (11, 12, 0.9f),
+        (13, 14, 0.95f), (14, 15, 0.9f), (15, 16, 0.85f),
+        (17, 18, 0.85f), (18, 19, 0.8f), (19, 20, 0.75f),
+    ];
+
+    private static readonly int[] Palm = [0, 1, 2, 5, 9, 13, 17];
+
+    /// <summary>
+    /// Draws the outline, clipped to <paramref name="clip"/> (virtual-desktop pixels). Returns null when nothing of it is
+    /// inside; otherwise a 32-bit ARGB bitmap whose top-left corner belongs at <paramref name="location"/>.
+    /// </summary>
+    public static Bitmap? Draw(HandOutline hand, Rectangle clip, out Point location)
+    {
+        ArgumentNullException.ThrowIfNull(hand);
+        location = Point.Empty;
+        float r = hand.FingerRadius;
+        float pad = r * 1.2f + Edge + 2;
+        float minX = hand.Joints.Min(p => p.X) - pad, maxX = hand.Joints.Max(p => p.X) + pad;
+        float minY = hand.Joints.Min(p => p.Y) - pad, maxY = hand.Joints.Max(p => p.Y) + pad;
+        using var font = new Font("Segoe UI Semibold", Math.Max(9f, r * 1.3f), GraphicsUnit.Pixel);
+        var wrist = hand.Joints[HandJoint.Wrist];
+        var labelAt = new PointF(wrist.X, wrist.Y + r * 2.2f);
+        maxY = Math.Max(maxY, labelAt.Y + font.Height + 2);
+        minX = Math.Min(minX, labelAt.X - font.Height * 3);
+        maxX = Math.Max(maxX, labelAt.X + font.Height * 3);
+        var bounds = Rectangle.Intersect(Rectangle.FromLTRB((int)MathF.Floor(minX), (int)MathF.Floor(minY), (int)MathF.Ceiling(maxX), (int)MathF.Ceiling(maxY)), clip);
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return null;
+        }
+
+        location = bounds.Location;
+        var local = hand.Joints.Select(p => new PointF(p.X - bounds.X, p.Y - bounds.Y)).ToArray();
+        using var outer = DrawMask(bounds.Size, local, r, Edge);
+        using var inner = DrawMask(bounds.Size, local, r, 0);
+        var result = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+        Color fill = hand.Pressed ? Accent : Color.White;
+        Combine(outer, inner, result, hand.Pressed ? PressedFillAlpha : FillAlpha, fill);
+
+        using var g = Graphics.FromImage(result);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAlias; // ClearType would lose the alpha
+        if (hand.Gesture == HandGesture.Pinch || hand.Pressed)
+        {
+            var thumb = local[HandJoint.ThumbTip];
+            var index = local[HandJoint.IndexTip];
+            float d = r * (hand.Pressed ? 1.3f : 0.9f);
+            using var dot = new SolidBrush(Accent);
+            g.FillEllipse(dot, (thumb.X + index.X) / 2 - d, (thumb.Y + index.Y) / 2 - d, 2 * d, 2 * d);
+        }
+
+        using var text = new SolidBrush(Color.FromArgb(EdgeAlpha, Color.White));
+        using var format = new StringFormat { Alignment = StringAlignment.Center };
+        g.DrawString(hand.Label, font, text, labelAt.X - bounds.X, labelAt.Y - bounds.Y, format);
+        return result;
+    }
+
+    /// <summary>The hand's shape grown by <paramref name="grow"/> pixels, opaque white on transparent.</summary>
+    private static Bitmap DrawMask(Size size, PointF[] joints, float radius, float grow)
+    {
+        var mask = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(mask);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var brush = new SolidBrush(Color.White);
+        var palm = PalmPolygon(joints, radius);
+        g.FillPolygon(brush, palm);
+        if (grow > 0)
+        {
+            using var rim = new Pen(Color.White, 2 * grow) { LineJoin = LineJoin.Round };
+            g.DrawPolygon(rim, palm);
+        }
+
+        foreach (var (a, b, width) in FingerBones)
+        {
+            using var pen = new Pen(Color.White, 2 * (radius * width + grow)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(pen, joints[a], joints[b]);
+        }
+
+        return mask;
+    }
+
+    /// <summary>
+    /// Palm: the wrist becomes two points across the hand (a wrist is not a point), then the thumb base, the web of the
+    /// thumb and the four knuckles.
+    /// </summary>
+    internal static PointF[] PalmPolygon(PointF[] joints, float radius)
+    {
+        var wrist = joints[HandJoint.Wrist];
+        var knuckle = joints[HandJoint.MiddleBase];
+        float dx = knuckle.X - wrist.X, dy = knuckle.Y - wrist.Y;
+        float length = MathF.Sqrt(dx * dx + dy * dy);
+        float half = radius * 1.8f;
+        var (px, py) = length > 0 ? (-dy / length * half, dx / length * half) : (half, 0f);
+        // the side towards the thumb base first, so the polygon does not cross itself
+        var thumb = joints[1];
+        if ((thumb.X - wrist.X) * px + (thumb.Y - wrist.Y) * py < 0)
+        {
+            (px, py) = (-px, -py);
+        }
+
+        var points = new List<PointF> { new(wrist.X + px, wrist.Y + py) };
+        points.AddRange(Palm.Skip(1).Select(j => joints[j]));
+        points.Add(new PointF(wrist.X - px, wrist.Y - py));
+        return [.. points];
+    }
+
+    /// <summary>Outline = grown shape minus shape (white); inside = <paramref name="fill"/> at <paramref name="fillAlpha"/>.</summary>
+    private static unsafe void Combine(Bitmap outer, Bitmap inner, Bitmap result, byte fillAlpha, Color fill)
+    {
+        var rect = new Rectangle(0, 0, result.Width, result.Height);
+        var o = outer.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var i = inner.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var d = result.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            for (int y = 0; y < rect.Height; y++)
+            {
+                byte* po = (byte*)o.Scan0 + y * o.Stride;
+                byte* pi = (byte*)i.Scan0 + y * i.Stride;
+                uint* pd = (uint*)((byte*)d.Scan0 + y * d.Stride);
+                for (int x = 0; x < rect.Width; x++)
+                {
+                    float shape = pi[4 * x + 3] / 255f;
+                    float edge = Math.Max(0, po[4 * x + 3] / 255f - shape) * EdgeAlpha;
+                    float inside = shape * fillAlpha;
+                    float a = edge + inside;
+                    if (a < 0.5f)
+                    {
+                        pd[x] = 0;
+                        continue;
+                    }
+
+                    // straight (not premultiplied) colour: edge white mixed with the fill colour by their alpha
+                    uint R = (uint)((edge * 255 + inside * fill.R) / a), G = (uint)((edge * 255 + inside * fill.G) / a), B = (uint)((edge * 255 + inside * fill.B) / a);
+                    pd[x] = ((uint)Math.Min(255, a + 0.5f) << 24) | (R << 16) | (G << 8) | B;
+                }
+            }
+        }
+        finally
+        {
+            result.UnlockBits(d);
+            inner.UnlockBits(i);
+            outer.UnlockBits(o);
+        }
+    }
+}

@@ -52,7 +52,8 @@ internal static class HandsCommands
         var phases = new Option<string>("--phases") { Description = "JSON [{name, startNs, endNs}] to report per phase (device clock)." };
         var models = ModelsOption();
         var threads = ThreadsOption();
-        var command = new Command("eval", "Run hand tracking on a recording; report hand-found rate, pinches and time per frame.") { file, step, phases, models, threads };
+        var hands = new Option<int>("--hands") { Description = "Hands to track, 1 or 2 (2 = as with the hand outlines on; reports how often both were found and the gestures).", DefaultValueFactory = _ => 1 };
+        var command = new Command("eval", "Run hand tracking on a recording; report hand-found rate, pinches and time per frame.") { file, step, phases, models, threads, hands };
         command.SetAction(async (parse, ct) =>
         {
             using var tracker = CreateTracker(parse.GetValue(models), parse.GetValue(threads));
@@ -61,12 +62,15 @@ internal static class HandsCommands
                 return 2;
             }
 
+            tracker.MaxHands = parse.GetValue(hands);
             var phaseList = parse.GetValue(phases) is { } p
                 ? JsonSerializer.Deserialize<List<Phase>>(await File.ReadAllTextAsync(p, ct).ConfigureAwait(false), WebJson)!
                 : [];
             int keep = Math.Max(1, parse.GetValue(step));
             var results = new List<(ulong Ns, HandResult? Hand, double Ms)>();
             var timings = new List<HandTiming>();
+            var gestures = new Dictionary<string, int>();
+            int bothFound = 0;
             long index = 0;
             await foreach (var frame in XrcamReader.ReadAsync(parse.GetValue(file)!, ct).ConfigureAwait(false))
             {
@@ -76,9 +80,16 @@ internal static class HandsCommands
                 }
 
                 long t0 = Stopwatch.GetTimestamp();
-                var hand = tracker.Process(frame.Pixels, frame.Width, frame.Height, frame.Width, frame.TimestampNs);
+                var all = tracker.ProcessHands(frame.Pixels, frame.Width, frame.Height, frame.Width, frame.TimestampNs);
+                var hand = all.Count > 0 ? all[0] : null;
                 results.Add((frame.TimestampNs, hand, Stopwatch.GetElapsedTime(t0).TotalMilliseconds));
                 timings.Add(tracker.LastTiming);
+                bothFound += all.Count > 1 ? 1 : 0;
+                foreach (var h in all)
+                {
+                    string key = $"{h.Side} {HandGestureClassifier.Classify(h)}";
+                    gestures[key] = gestures.GetValueOrDefault(key) + 1;
+                }
             }
 
             if (results.Count == 0)
@@ -93,6 +104,12 @@ internal static class HandsCommands
             var detected = timings.Skip(5).Where(t => t.PalmMs > 0).ToList();
             Console.WriteLine($"  split: blur {timings.Skip(5).Average(t => t.BlurMs):F1} ms; tracked frames {tracked.Count}: landmarks {(tracked.Count > 0 ? tracked.Average(t => t.LandmarksMs) : 0):F1} ms; palm-detector frames {detected.Count}: palm {(detected.Count > 0 ? detected.Average(t => t.PalmMs) : 0):F1} ms");
             Report("all", results);
+            if (tracker.MaxHands > 1)
+            {
+                Console.WriteLine($"  two hands found in {100.0 * bothFound / results.Count:F1} % of frames; gestures (hand frames): "
+                    + string.Join(", ", gestures.OrderByDescending(g => g.Value).Select(g => $"{g.Key} {g.Value}")));
+            }
+
             foreach (var phase in phaseList)
             {
                 Report(phase.Name, [.. results.Where(r => r.Ns >= phase.StartNs && r.Ns <= phase.EndNs)]);

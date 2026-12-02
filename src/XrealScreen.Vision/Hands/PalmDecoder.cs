@@ -42,7 +42,14 @@ internal static class PalmDecoder
     }
 
     /// <summary>Returns the strongest palm (merged with overlapping candidates), or null if none scores above <paramref name="minScore"/>.</summary>
-    public static PalmDetection? Decode(ReadOnlySpan<float> regressors, ReadOnlySpan<float> scoreLogits, float minScore)
+    public static PalmDetection? Decode(ReadOnlySpan<float> regressors, ReadOnlySpan<float> scoreLogits, float minScore) =>
+        DecodeAll(regressors, scoreLogits, minScore, 1) is [var best, ..] ? best : null;
+
+    /// <summary>
+    /// Returns up to <paramref name="maxCount"/> palms, strongest first: each is the best remaining candidate merged
+    /// with the candidates that overlap it (weighted non-maximum suppression), which are then removed.
+    /// </summary>
+    public static IReadOnlyList<PalmDetection> DecodeAll(ReadOnlySpan<float> regressors, ReadOnlySpan<float> scoreLogits, float minScore, int maxCount)
     {
         if (regressors.Length < AnchorCount * ValuesPerAnchor || scoreLogits.Length < AnchorCount)
         {
@@ -69,13 +76,20 @@ internal static class PalmDecoder
             candidates.Add(new PalmDetection(score, r[0] / InputSize + ax, r[1] / InputSize + ay, r[2] / InputSize, r[3] / InputSize, keypoints));
         }
 
-        if (candidates.Count == 0)
+        var palms = new List<PalmDetection>();
+        while (candidates.Count > 0 && palms.Count < maxCount)
         {
-            return null;
+            var best = candidates.MaxBy(c => c.Score)!;
+            var group = candidates.Where(c => IoU(best, c) > NmsIoU).ToList();
+            palms.Add(Merge(best, group));
+            candidates.RemoveAll(c => IoU(best, c) > NmsIoU);
         }
 
-        var best = candidates.MaxBy(c => c.Score)!;
-        var group = candidates.Where(c => IoU(best, c) > NmsIoU).ToList();
+        return palms;
+    }
+
+    private static PalmDetection Merge(PalmDetection best, List<PalmDetection> group)
+    {
         float total = group.Sum(c => c.Score);
         float W(Func<PalmDetection, float> f) => group.Sum(c => c.Score * f(c)) / total;
         var merged = new (float X, float Y)[KeypointCount];

@@ -49,6 +49,17 @@ internal static class HandRoi
         return Transform(cx * c - cy * s, cx * s + cy * c, maxX - minX, maxY - minY, rotation, scale: 2.0f, shiftY: -0.1f);
     }
 
+    /// <summary>
+    /// True when two hand regions are the same hand: centres closer than a quarter of the smaller region. Two hands side
+    /// by side are about half a region apart, because a region is twice the hand's size.
+    /// </summary>
+    public static bool SameHand(RotatedRect a, RotatedRect b)
+    {
+        float dx = a.CenterX - b.CenterX, dy = a.CenterY - b.CenterY;
+        float limit = 0.25f * Math.Min(a.Size, b.Size);
+        return dx * dx + dy * dy < limit * limit;
+    }
+
     /// <summary>Rotation that turns the direction <paramref name="from"/> → <paramref name="to"/> to "up" (image y down).</summary>
     internal static float AngleUp((float X, float Y) from, (float X, float Y) to) =>
         NormalizeAngle(MathF.PI / 2 - MathF.Atan2(-(to.Y - from.Y), to.X - from.X));

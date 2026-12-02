@@ -11,6 +11,8 @@ namespace XrealScreen.App.ViewModels;
 /// Hands page (M9 E3, ADR-0016): hand control with the XREAL Eye. The camera is on only while hand control runs
 /// (Start / Stop, Ctrl+Alt+J, tray). Points into the glasses monitor, or into the virtual screens of a Glasses anchor
 /// workspace; restarts on its own when a workspace starts or stops, because the target area changes.
+/// "Show my hands" draws both hands as outlines in the glasses; "Show hands only" runs the camera for the outlines
+/// without moving the pointer.
 /// </summary>
 public sealed partial class HandsViewModel : ObservableObject, IDisposable
 {
@@ -19,6 +21,7 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
     private readonly HandControlService _service = new();
     private readonly DispatcherQueueTimer _statusTimer;
     private bool _restarting;
+    private bool _movePointer = true;
 
     public HandsViewModel(DispatcherQueue dispatcher, SessionViewModel session)
     {
@@ -26,6 +29,8 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
         _session = session ?? throw new ArgumentNullException(nameof(session));
         ClickModeIndex = Math.Clamp(App.Preferences.HandClickMode, 0, 2);
         _service.Click = ClickModeFromIndex(ClickModeIndex);
+        ShowHands = App.Preferences.HandShowOutlines;
+        _service.ShowHands = ShowHands;
         _service.Message += message => _dispatcher.TryEnqueue(() => LastMessage = message);
         _service.Stopped += () => _dispatcher.TryEnqueue(OnServiceStopped);
         _statusTimer = dispatcher.CreateTimer();
@@ -57,7 +62,7 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStopped))]
-    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(CalibrateCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(CalibrateCommand), nameof(ShowHandsOnlyCommand))]
     public partial bool IsRunning { get; set; }
 
     public bool IsStopped => !IsRunning;
@@ -79,6 +84,20 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string LastMessage { get; set; } = string.Empty;
 
+    /// <summary>Draw both hands as outlines in the glasses while hand control runs (saved).</summary>
+    [ObservableProperty]
+    public partial bool ShowHands { get; set; }
+
+    partial void OnShowHandsChanged(bool value)
+    {
+        _service.ShowHands = value;
+        if (App.Preferences.HandShowOutlines != value)
+        {
+            App.Preferences.HandShowOutlines = value;
+            App.Preferences.Save();
+        }
+    }
+
     partial void OnClickModeIndexChanged(int value)
     {
         _service.Click = ClickModeFromIndex(value);
@@ -88,6 +107,10 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(IsStopped))]
     private void Start() => StartCore(calibrate: false);
+
+    /// <summary>Camera on for the hand outlines only: the pointer is not moved and nothing is clicked.</summary>
+    [RelayCommand(CanExecute = nameof(IsStopped))]
+    private void ShowHandsOnly() => StartCore(calibrate: false, movePointer: false);
 
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private async Task StopAsync() => await _service.StopAsync().ConfigureAwait(true);
@@ -119,7 +142,7 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void StartCore(bool calibrate)
+    private void StartCore(bool calibrate, bool movePointer = true)
     {
         if (!ModelsFound)
         {
@@ -135,7 +158,7 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
 
         try
         {
-            _service.Start(area, calibrate);
+            _service.Start(area, calibrate, movePointer: movePointer);
         }
         catch (InvalidOperationException ex)
         {
@@ -143,9 +166,16 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _movePointer = movePointer;
         IsRunning = true;
         RunningChanged?.Invoke(true);
-        if (!calibrate && _service.SavedCalibration is not null)
+        if (!movePointer)
+        {
+            LastMessage = _service.SavedCalibration is null
+                ? "Showing your hands in the glasses (the pointer does not move). Not calibrated: Calibrate places the outlines where you point."
+                : "Showing your hands in the glasses (the pointer does not move). Stop or Ctrl+Alt+J turns the camera off.";
+        }
+        else if (!calibrate && _service.SavedCalibration is not null)
         {
             LastMessage = $"Hand control on ({area.Width}×{area.Height} at {area.X},{area.Y}). Ctrl+Alt+J turns it off.";
         }
@@ -166,7 +196,7 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
         {
             await _service.StopAsync().ConfigureAwait(true);
             await Task.Delay(1500).ConfigureAwait(true); // the virtual screens settle
-            StartCore(calibrate: false);
+            StartCore(calibrate: false, movePointer: _movePointer);
             if (IsRunning)
             {
                 LastMessage = "The workspace changed, so hand control restarted on the new screens. Calibrate again if the pointer is off.";
@@ -211,11 +241,13 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
             HandControlState.NoHand => "No hand in view. Camera on.",
             HandControlState.Active => "Your hand moves the pointer. Camera on.",
             HandControlState.PausedByRealInput => "Paused: you used the mouse or keyboard. Camera on.",
+            HandControlState.OutputOff when !_service.MovesPointer => "Showing your hands; the pointer does not move. Camera on.",
             HandControlState.OutputOff => "Tracking only. Camera on.",
             HandControlState.Reconnecting => "Camera stream lost; reconnecting…",
             _ => "Camera on.",
         };
-        Stats = string.Create(CultureInfo.CurrentCulture, $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F0} ms per frame");
+        Stats = string.Create(CultureInfo.CurrentCulture, $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F0} ms per frame")
+            + (ShowHands || !_service.MovesPointer ? string.Create(CultureInfo.CurrentCulture, $" · hands in view: {s.HandsInView}") : string.Empty);
         RefreshCalibration();
         if (s.Calibrating)
         {
