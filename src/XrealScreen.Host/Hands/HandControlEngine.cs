@@ -66,6 +66,7 @@ public sealed record HandControlOptions
 public sealed class HandControlEngine(HandControlOptions options, IPointerOutput? output = null)
 {
     private readonly IPointerOutput _output = output ?? SendInputPointer.Instance;
+    private readonly System.Runtime.CompilerServices.StrongBox<long> _skipped = new();
     private Point? _lastSent;
     private bool _buttonDown;
 
@@ -79,6 +80,9 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
 
     /// <summary>How clicks are made; can change while running (calibration uses dwell only).</summary>
     public ClickMode Click { get; set; } = options.PointerOptions.Click;
+
+    /// <summary>Camera frames skipped since the start because tracking was still busy with an earlier one.</summary>
+    public long SkippedFrames => Interlocked.Read(ref _skipped.Value);
 
     /// <summary>Hands to track, 1 or 2; the first one moves the pointer. Can change while running (hand outlines need 2).</summary>
     public int MaxHands { get; set; } = 1;
@@ -96,7 +100,8 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
             {
                 try
                 {
-                    await foreach (var frame in HandCamera.ReadAsync(options.Camera, options.Endpoints, cancellationToken).ConfigureAwait(false))
+                    // newest frame only: a slow frame must not make the hand lag behind for seconds
+                    await foreach (var frame in HandCamera.LatestAsync(HandCamera.ReadAsync(options.Camera, options.Endpoints, cancellationToken), _skipped, cancellationToken).ConfigureAwait(false))
                     {
                         using (frame)
                         {
@@ -116,7 +121,8 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
                             // restarts its filters (and lets go of a held button) instead of jumping across the screen
                             bool switched = hand is not null && pointerTrack != 0 && hand.TrackId != pointerTrack;
                             pointerTrack = hand?.TrackId ?? 0;
-                            var p = pointer.Update(switched ? null : hand, frame.TimestampNs / 1e9);
+                            // a weak hand (turned on its side) is still tracked and drawn, but must not move or click
+                            var p = pointer.Update(switched || hand is { Weak: true } ? null : hand, frame.TimestampNs / 1e9);
                             var (state, screen) = Send(p);
                             FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame) { Hands = hands });
                         }

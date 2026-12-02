@@ -27,6 +27,9 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
     /// </summary>
     public const float NearDistance = 2f;
 
+    /// <summary>1 = normal; less for a weak (unsure) hand or one that fades out after it was lost.</summary>
+    public float Opacity { get; init; } = 1f;
+
     /// <summary>Places one hand; see <see cref="BuildAll"/>.</summary>
     public static HandOutline? Build(HandResult hand, HandCalibration calibration, Rectangle area, Point? pointerAt, HandGesture gesture, bool pressed, float palmLength) =>
         BuildAll([hand], calibration, area, pointerAt, [(gesture, pressed)], palmLength) is [var one] ? one : null;
@@ -179,7 +182,8 @@ public static class HandOutlineRenderer
         using var inner = DrawMask(bounds.Size, local, r, 0);
         var result = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         Color fill = hand.Pressed ? Accent : Color.White;
-        Combine(outer, inner, result, hand.Pressed ? PressedFillAlpha : FillAlpha, fill);
+        float opacity = Math.Clamp(hand.Opacity, 0f, 1f);
+        Combine(outer, inner, result, hand.Pressed ? PressedFillAlpha : FillAlpha, fill, opacity);
 
         using var g = Graphics.FromImage(result);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -189,11 +193,11 @@ public static class HandOutlineRenderer
             var thumb = local[HandJoint.ThumbTip];
             var index = local[HandJoint.IndexTip];
             float d = r * (hand.Pressed ? 1.3f : 0.9f);
-            using var dot = new SolidBrush(Accent);
+            using var dot = new SolidBrush(Color.FromArgb((int)(255 * opacity), Accent));
             g.FillEllipse(dot, (thumb.X + index.X) / 2 - d, (thumb.Y + index.Y) / 2 - d, 2 * d, 2 * d);
         }
 
-        using var text = new SolidBrush(Color.FromArgb(EdgeAlpha, Color.White));
+        using var text = new SolidBrush(Color.FromArgb((int)(EdgeAlpha * opacity), Color.White));
         using var format = new StringFormat { Alignment = StringAlignment.Center };
         g.DrawString(hand.Label, font, text, labelAt.X - bounds.X, labelAt.Y - bounds.Y, format);
         return result;
@@ -249,7 +253,7 @@ public static class HandOutlineRenderer
     }
 
     /// <summary>Outline = grown shape minus shape (white); inside = <paramref name="fill"/> at <paramref name="fillAlpha"/>.</summary>
-    private static unsafe void Combine(Bitmap outer, Bitmap inner, Bitmap result, byte fillAlpha, Color fill)
+    private static unsafe void Combine(Bitmap outer, Bitmap inner, Bitmap result, byte fillAlpha, Color fill, float opacity)
     {
         var rect = new Rectangle(0, 0, result.Width, result.Height);
         var o = outer.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -265,8 +269,8 @@ public static class HandOutlineRenderer
                 for (int x = 0; x < rect.Width; x++)
                 {
                     float shape = pi[4 * x + 3] / 255f;
-                    float edge = Math.Max(0, po[4 * x + 3] / 255f - shape) * EdgeAlpha;
-                    float inside = shape * fillAlpha;
+                    float edge = Math.Max(0, po[4 * x + 3] / 255f - shape) * EdgeAlpha * opacity;
+                    float inside = shape * fillAlpha * opacity;
                     float a = edge + inside;
                     if (a < 0.5f)
                     {

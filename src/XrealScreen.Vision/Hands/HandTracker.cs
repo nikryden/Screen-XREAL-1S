@@ -20,6 +20,16 @@ public sealed record HandTrackerOptions
     /// <summary>Landmark presence needed to keep tracking; 0.3 measured best on the Eye at 15 fps (2026-10-31).</summary>
     public float MinPresence { get; init; } = 0.3f;
 
+    /// <summary>
+    /// A hand followed for a few frames is kept down to this presence for up to <see cref="MaxWeakFrames"/> frames in a
+    /// row (marked <see cref="HandResult.Weak"/>): a hand turned on its side scores low, and once dropped the palm
+    /// detector only finds it again when it is flat (user, 2026-12-02: "I need to open my hand").
+    /// </summary>
+    public float KeepPresence { get; init; } = 0.1f;
+
+    /// <summary>Weak frames in a row before the hand is dropped (15 = 0.5 s at 30 fps).</summary>
+    public int MaxWeakFrames { get; init; } = 15;
+
     /// <summary>Smooth the returned landmarks with a One Euro filter (tracking itself uses the raw landmarks).</summary>
     public bool Smooth { get; init; } = true;
 
@@ -48,6 +58,7 @@ public sealed class HandTracker : IDisposable
     public const string LandmarkModelFile = "landmarks.onnx";
     private const int LandmarkInputSize = 224;
     private const float HandednessSmoothing = 0.3f;
+    private const int EstablishedFrames = 3;
 
     private readonly HandTrackerOptions _options;
     private readonly InferenceSession _palm;
@@ -138,7 +149,9 @@ public sealed class HandTracker : IDisposable
         {
             var track = _tracks[i];
             var (raw, presence, handedness) = RunLandmarks(width, height, track.Region);
-            RotatedRect? next = presence < _options.MinPresence ? null : HandRoi.FromLandmarks(raw);
+            bool strong = presence >= _options.MinPresence;
+            bool keepWeak = track.Frames >= EstablishedFrames && presence >= _options.KeepPresence && track.WeakFrames < _options.MaxWeakFrames;
+            RotatedRect? next = strong || keepWeak ? HandRoi.FromLandmarks(raw) : null;
 
             // a hand that is lost, or that a longer-tracked hand's region has landed on, stops being tracked
             if (next is not { } nextRegion || IsTrackedEarlier(i, nextRegion))
@@ -151,10 +164,12 @@ public sealed class HandTracker : IDisposable
             var region = track.Region;
             bool fromDetection = track.Frames == 0;
             track.Frames++;
+            track.WeakFrames = strong ? 0 : track.WeakFrames + 1;
             track.Region = nextRegion;
             results.Add(new HandResult(_options.Smooth ? track.Smooth(raw, timestampNs) : raw, presence, track.Handedness, region, fromDetection, timestampNs)
             {
                 TrackId = track.Id,
+                Weak = !strong,
             });
         }
 
@@ -222,6 +237,8 @@ public sealed class HandTracker : IDisposable
         public int Frames { get; set; }
 
         public float Handedness { get; set; }
+
+        public int WeakFrames { get; set; }
 
         public HandPoint[] Smooth(HandPoint[] raw, ulong timestampNs)
         {

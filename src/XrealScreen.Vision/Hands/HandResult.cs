@@ -27,6 +27,12 @@ public sealed record HandResult(HandPoint[] Landmarks, float Presence, float Han
     public int TrackId { get; init; }
 
     /// <summary>
+    /// The model is unsure (presence below <see cref="HandTrackerOptions.MinPresence"/>, e.g. a hand turned on its side),
+    /// but the tracker keeps the hand for a moment. Joints may be off: do not click on them.
+    /// </summary>
+    public bool Weak { get; init; }
+
+    /// <summary>
     /// Left or right hand from <see cref="Handedness"/>. MediaPipe's model expects a mirrored selfie picture; the Eye looks
     /// forward at the back of the hand, which has the same shape as a mirrored palm, so the label is used as it is
     /// ([verified-hw] 2026-12-02, XREAL 1S + Eye: L and R labels on the right hands).

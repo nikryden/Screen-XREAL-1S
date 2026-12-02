@@ -247,7 +247,8 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
             _ => "Camera on.",
         };
         Stats = string.Create(CultureInfo.CurrentCulture, $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F0} ms per frame")
-            + (ShowHands || !_service.MovesPointer ? string.Create(CultureInfo.CurrentCulture, $" · hands in view: {s.HandsInView}") : string.Empty);
+            + (ShowHands || !_service.MovesPointer ? string.Create(CultureInfo.CurrentCulture, $" · hands in view: {s.HandsInView}") : string.Empty)
+            + (s.SkippedPerSecond >= 0.5 ? string.Create(CultureInfo.CurrentCulture, $" · skipped {s.SkippedPerSecond:F0} frames/s (tracking was busy)") : string.Empty);
         RefreshCalibration();
         if (s.Calibrating)
         {

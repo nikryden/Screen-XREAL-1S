@@ -4,7 +4,7 @@ using XrealScreen.Vision.Hands;
 namespace XrealScreen.Host.Hands;
 
 /// <summary>Snapshot of hand control for status displays.</summary>
-public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0);
+public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0, double SkippedPerSecond = 0);
 
 /// <summary>
 /// Hand control for the app (M9 E3): one <see cref="HandControlEngine"/> on a background task, calibration in a
@@ -34,11 +34,13 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private bool _movePointer = true;
     private readonly HandGestureFilter[] _gestures = [new(), new()];
     private readonly int[] _gestureTracks = new int[2];
+    private readonly HandOutlineFader _fader = new();
 
     // statistics, written on the engine thread
     private long _windowStart = Environment.TickCount64;
     private int _frames;
     private int _found;
+    private long _lastSkipped;
     private volatile HandControlStatus _status = new(false, HandControlState.Starting, 0, 0, 0, false);
 
     /// <summary>Messages for the user (calibration progress, camera lost); raised on any thread.</summary>
@@ -124,6 +126,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         _engine = engine;
         _sawCamera = false;
         _status = new(true, HandControlState.Starting, 0, 0, 0, false);
+        _lastSkipped = 0;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         _run = Task.Run(() => RunAsync(engine, token), CancellationToken.None);
@@ -270,7 +273,9 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         double seconds = (now - _windowStart) / 1000.0;
         if (seconds >= 1)
         {
-            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count);
+            long skipped = engine?.SkippedFrames ?? 0;
+            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count, Math.Max(0, skipped - _lastSkipped) / seconds);
+            _lastSkipped = skipped;
             _frames = _found = 0;
             _windowStart = now;
         }
@@ -366,8 +371,9 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             return;
         }
 
-        if (calibrating || frame.Hands.Count == 0)
+        if (calibrating)
         {
+            _fader.Reset();
             overlay.Clear();
             return;
         }
@@ -393,7 +399,14 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
 
         // the first hand sits at the pointer; the other keeps its real distance to it (same scale as the shapes)
         var outlines = HandOutline.BuildAll(hands, calibration, _area, frame.ScreenPoint, states, palm);
-        overlay.Show(outlines);
+        var current = new List<(int, HandOutline)>(outlines.Count);
+        for (int i = 0; i < outlines.Count; i++)
+        {
+            // a weak hand (turned on its side) is drawn at half strength; a lost one fades out (HandOutlineFader)
+            current.Add((hands[i].TrackId, hands[i].Weak ? outlines[i] with { Opacity = HandOutlineFader.WeakOpacity } : outlines[i]));
+        }
+
+        overlay.Show(_fader.Update(current, Environment.TickCount64));
     }
 
     private HandCalibration DefaultMapping()
