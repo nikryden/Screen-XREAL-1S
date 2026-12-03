@@ -69,6 +69,20 @@ public class HandTrackerTests
     }
 
     [Fact]
+    public void Lead_MovesTheRegionOnByHalfTheLastStep_AtMostAQuarterRegion()
+    {
+        var next = new RotatedRect(120, 100, 200, 0.3f);
+
+        Assert.Equal(next, HandTracker.Lead(next, null, 0.5f)); // first frame: nothing to go on
+        var slow = HandTracker.Lead(next, (100, 100), 0.5f);
+        Assert.Equal(130, slow.CenterX, 3);
+        Assert.Equal(100, slow.CenterY, 3);
+        Assert.Equal(0.3f, slow.Rotation);
+        var fast = HandTracker.Lead(next, (-280, 100), 0.5f); // 400 px in one frame: capped at 50 px
+        Assert.Equal(170, fast.CenterX, 3);
+    }
+
+    [Fact]
     public void MissingModels_ThrowWithAHint()
     {
         var ex = Assert.Throws<FileNotFoundException>(() => new HandTracker(new HandTrackerOptions { ModelDirectory = Path.GetTempPath() + Guid.NewGuid() }));

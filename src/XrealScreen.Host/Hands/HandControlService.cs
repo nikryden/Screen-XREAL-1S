@@ -4,7 +4,11 @@ using XrealScreen.Vision.Hands;
 namespace XrealScreen.Host.Hands;
 
 /// <summary>Snapshot of hand control for status displays.</summary>
-public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0, double SkippedPerSecond = 0, bool OnGpu = false);
+/// <param name="ProcessMs">Average time per camera frame over the last second (tracking + pointer).</param>
+/// <param name="Split">Average split of <paramref name="ProcessMs"/>: picture blur, palm search (finding a hand), landmarks (following the hands).</param>
+/// <param name="SlowestMs">Slowest frame of the last second.</param>
+/// <param name="WeakHands">Hands in view that the tracker is unsure of (kept for a moment, e.g. turned on their side).</param>
+public sealed record HandControlStatus(bool Running, HandControlState State, double FoundPercent, double FramesPerSecond, double ProcessMs, bool Calibrating, int HandsInView = 0, double SkippedPerSecond = 0, bool OnGpu = false, HandTiming Split = default, double SlowestMs = 0, int WeakHands = 0);
 
 /// <summary>
 /// Hand control for the app (M9 E3): one <see cref="HandControlEngine"/> on a background task, calibration in a
@@ -41,6 +45,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private int _frames;
     private int _found;
     private long _lastSkipped;
+    private double _msSum, _msMax, _blurSum, _palmSum, _landmarkSum;
     private volatile HandControlStatus _status = new(false, HandControlState.Starting, 0, 0, 0, false);
 
     /// <summary>Messages for the user (calibration progress, camera lost); raised on any thread.</summary>
@@ -272,6 +277,11 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         {
             _frames++;
             _found += frame.Hand is null ? 0 : 1;
+            _msSum += frame.ProcessMs;
+            _msMax = Math.Max(_msMax, frame.ProcessMs);
+            _blurSum += frame.Timing.BlurMs;
+            _palmSum += frame.Timing.PalmMs;
+            _landmarkSum += frame.Timing.LandmarksMs;
         }
 
         long now = Environment.TickCount64;
@@ -279,14 +289,18 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         if (seconds >= 1)
         {
             long skipped = engine?.SkippedFrames ?? 0;
-            _status = new(true, frame.State, 100.0 * _found / Math.Max(1, _frames), _frames / seconds, frame.ProcessMs, _calibration?.Active == true, frame.Hands.Count, Math.Max(0, skipped - _lastSkipped) / seconds, engine?.OnGpu == true);
+            int n = Math.Max(1, _frames);
+            _status = new(true, frame.State, 100.0 * _found / n, _frames / seconds, _msSum / n, _calibration?.Active == true, frame.Hands.Count,
+                Math.Max(0, skipped - _lastSkipped) / seconds, engine?.OnGpu == true, new HandTiming(_blurSum / n, _palmSum / n, _landmarkSum / n), _msMax,
+                frame.Hands.Count(h => h.Weak));
             _lastSkipped = skipped;
+            _msSum = _msMax = _blurSum = _palmSum = _landmarkSum = 0;
             _frames = _found = 0;
             _windowStart = now;
         }
         else if (_status.State != frame.State)
         {
-            _status = _status with { State = frame.State, Calibrating = _calibration?.Active == true, HandsInView = frame.Hands.Count };
+            _status = _status with { State = frame.State, Calibrating = _calibration?.Active == true, HandsInView = frame.Hands.Count, WeakHands = frame.Hands.Count(h => h.Weak) };
         }
     }
 

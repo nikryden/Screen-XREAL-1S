@@ -32,6 +32,9 @@ public sealed record HandControlFrame(HandControlState State, HandResult? Hand, 
 {
     /// <summary>Every tracked hand, pointer hand first (more than one only when <see cref="HandControlEngine.MaxHands"/> is 2).</summary>
     public IReadOnlyList<HandResult> Hands { get; init; } = Hand is null ? [] : [Hand];
+
+    /// <summary>Where the tracker's time went in this frame (blur, palm search, landmarks).</summary>
+    public HandTiming Timing { get; init; }
 }
 
 public sealed record HandControlOptions
@@ -132,7 +135,7 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
                             // a weak hand (turned on its side) is still tracked and drawn, but must not move or click
                             var p = pointer.Update(switched || hand is { Weak: true } ? null : hand, frame.TimestampNs / 1e9);
                             var (state, screen) = Send(p);
-                            FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame) { Hands = hands });
+                            FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame) { Hands = hands, Timing = tracker.LastTiming });
                         }
                     }
                 }

@@ -25,10 +25,16 @@ public sealed record HandTrackerOptions
     /// row (marked <see cref="HandResult.Weak"/>): a hand turned on its side scores low, and once dropped the palm
     /// detector only finds it again when it is flat (user, 2026-12-02: "I need to open my hand").
     /// </summary>
-    public float KeepPresence { get; init; } = 0.1f;
+    public float KeepPresence { get; init; } = 0.05f;
 
-    /// <summary>Weak frames in a row before the hand is dropped (15 = 0.5 s at 30 fps).</summary>
-    public int MaxWeakFrames { get; init; } = 15;
+    /// <summary>Weak frames in a row before the hand is dropped (30 = 1 s at 30 fps; 0.5 s still lost a hand turned on its side, user 2026-12-03).</summary>
+    public int MaxWeakFrames { get; init; } = 30;
+
+    /// <summary>
+    /// Part of the hand's last movement added to its region for the next frame, so a fast hand stays inside the region
+    /// (0 = MediaPipe's behaviour; user 2026-12-03: fast moves still lost the hand now and then).
+    /// </summary>
+    public float RegionLead { get; init; } = 0.5f;
 
     /// <summary>Smooth the returned landmarks with a One Euro filter (tracking itself uses the raw landmarks).</summary>
     public bool Smooth { get; init; } = true;
@@ -40,7 +46,10 @@ public sealed record HandTrackerOptions
     /// <summary>Hands to follow at the start, 1 or 2 (<see cref="HandTracker.MaxHands"/> can change it later).</summary>
     public int MaxHands { get; init; } = 1;
 
-    /// <summary>While fewer than the wanted hands are tracked, look for another one every this many frames (the palm detector costs about one landmark run).</summary>
+    /// <summary>
+    /// While fewer than the wanted hands are tracked, look for another one every this many frames on the CPU (the palm
+    /// detector costs about one landmark run there). On the graphics card it looks every frame (~1–2 ms).
+    /// </summary>
     public int SearchInterval { get; init; } = 3;
 
     /// <summary>
@@ -171,7 +180,8 @@ public sealed class HandTracker : IDisposable
 
         // look for hands every frame while none is tracked, otherwise every few frames for one more
         _framesSinceSearch++;
-        if (_tracks.Count == 0 || (_tracks.Count < _maxHands && _framesSinceSearch >= _options.SearchInterval))
+        int searchInterval = OnGpu ? 1 : _options.SearchInterval;
+        if (_tracks.Count == 0 || (_tracks.Count < _maxHands && _framesSinceSearch >= searchInterval))
         {
             _framesSinceSearch = 0;
             long t1 = Stopwatch.GetTimestamp();
@@ -208,7 +218,7 @@ public sealed class HandTracker : IDisposable
             bool fromDetection = track.Frames == 0;
             track.Frames++;
             track.WeakFrames = strong ? 0 : track.WeakFrames + 1;
-            track.Region = nextRegion;
+            track.Region = strong ? Lead(track, nextRegion) : nextRegion;
             results.Add(new HandResult(_options.Smooth ? track.Smooth(raw, timestampNs) : raw, presence, track.Handedness, region, fromDetection, timestampNs)
             {
                 TrackId = track.Id,
@@ -218,6 +228,35 @@ public sealed class HandTracker : IDisposable
 
         LastTiming = new HandTiming(blurMs, palmMs, Stopwatch.GetElapsedTime(t2).TotalMilliseconds);
         return results;
+    }
+
+    /// <summary>
+    /// Moves the next region on by <see cref="HandTrackerOptions.RegionLead"/> of the hand's last movement (at most a
+    /// quarter region), so a fast hand is still inside it in the next frame.
+    /// </summary>
+    private RotatedRect Lead(Track track, RotatedRect next)
+    {
+        var last = track.LastCenter;
+        track.LastCenter = (next.CenterX, next.CenterY);
+        return Lead(next, last, _options.RegionLead);
+    }
+
+    internal static RotatedRect Lead(RotatedRect next, (float X, float Y)? previousCenter, float lead)
+    {
+        if (previousCenter is not { } previous || lead <= 0)
+        {
+            return next;
+        }
+
+        float dx = (next.CenterX - previous.X) * lead, dy = (next.CenterY - previous.Y) * lead;
+        float max = next.Size / 4, length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length > max)
+        {
+            dx *= max / length;
+            dy *= max / length;
+        }
+
+        return next with { CenterX = next.CenterX + dx, CenterY = next.CenterY + dy };
     }
 
     /// <summary>Forgets the tracked hands (next frame runs the palm detector).</summary>
@@ -274,6 +313,9 @@ public sealed class HandTracker : IDisposable
             [.. Enumerable.Range(0, HandJoint.Count * 2).Select(_ => new OneEuroFilter(options.SmoothMinCutoffHz, options.SmoothBeta))];
 
         public RotatedRect Region { get; set; } = region;
+
+        /// <summary>Centre of the last region found from confident landmarks (before the lead was added).</summary>
+        public (float X, float Y)? LastCenter { get; set; }
 
         public int Id { get; } = id;
 

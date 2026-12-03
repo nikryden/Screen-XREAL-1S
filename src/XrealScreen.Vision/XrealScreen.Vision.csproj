@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Optimized in Debug too: per-pixel loops (blur, sampling) run 5-15x slower unoptimized, and the app is
+         usually tried as a Debug build (2026-12-03: blur 6.2 ms Debug vs 0.4 ms optimized on 1280x720). -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <!-- Hand tracking on the XREAL Eye grayscale feed (M9 E2, ADR-0016): MediaPipe hand models on ONNX Runtime. -->
   <ItemGroup>

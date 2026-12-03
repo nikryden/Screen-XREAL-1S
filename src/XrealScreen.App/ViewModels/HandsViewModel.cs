@@ -246,8 +246,9 @@ public sealed partial class HandsViewModel : ObservableObject, IDisposable
             HandControlState.Reconnecting => "Camera stream lost; reconnecting…",
             _ => "Camera on.",
         };
-        Stats = string.Create(CultureInfo.CurrentCulture, $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F0} ms per frame on the {(s.OnGpu ? "graphics card" : "CPU")}")
-            + (ShowHands || !_service.MovesPointer ? string.Create(CultureInfo.CurrentCulture, $" · hands in view: {s.HandsInView}") : string.Empty)
+        Stats = string.Create(CultureInfo.CurrentCulture,
+                $"{s.FramesPerSecond:F0} frames/s · hand found {s.FoundPercent:F0} % · {s.ProcessMs:F1} ms per frame on the {(s.OnGpu ? "graphics card" : "CPU")} (picture {s.Split.BlurMs:F1} · find {s.Split.PalmMs:F1} · follow {s.Split.LandmarksMs:F1} · slowest {s.SlowestMs:F0})")
+            + (ShowHands || !_service.MovesPointer ? string.Create(CultureInfo.CurrentCulture, $" · hands in view: {s.HandsInView}{(s.WeakHands > 0 ? $" ({s.WeakHands} unsure)" : "")}") : string.Empty)
             + (s.SkippedPerSecond >= 0.5 ? string.Create(CultureInfo.CurrentCulture, $" · skipped {s.SkippedPerSecond:F0} frames/s (tracking was busy)") : string.Empty);
         RefreshCalibration();
         if (s.Calibrating)

@@ -36,6 +36,41 @@ public class ImageOpsTests
         Assert.Equal(10f, dst[1 * w + 1], 4);   // 160 * 1/4 * 1/4
     }
 
+    [Theory]
+    [InlineData(2, 2, 2)]
+    [InlineData(5, 3, 8)]
+    [InlineData(67, 9, 70)] // not a multiple of the vector width
+    [InlineData(1280, 720, 1280)] // the colour camera
+    [InlineData(504, 378, 512)] // the grayscale feed (stride > width)
+    public void Blur_EqualsAPlain3x3Blur_Exactly(int w, int h, int stride)
+    {
+        var rnd = new Random(w * 31 + h);
+        var src = new byte[stride * h];
+        rnd.NextBytes(src);
+        var dst = new float[w * h];
+
+        ImageOps.Blur3x3(src, w, h, stride, dst);
+
+        int[] k = [1, 2, 1];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int sum = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int sx = Math.Clamp(x + dx, 0, w - 1), sy = Math.Clamp(y + dy, 0, h - 1);
+                        sum += k[dx + 1] * k[dy + 1] * src[sy * stride + sx];
+                    }
+                }
+
+                Assert.Equal(sum / 16f, dst[y * w + x]);
+            }
+        }
+    }
+
     [Fact]
     public void SampleToTensor_AxisAlignedRegion_CopiesPixelsAsRgb01()
     {
