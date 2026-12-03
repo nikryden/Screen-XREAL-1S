@@ -57,15 +57,29 @@ public class HandOutlineTests
     }
 
     [Fact]
-    public void BuildAll_FarApart_TheExtraDistanceMovesAtThePointerGain()
+    public void BuildAll_ApartBetweenTwoAndThreeHandSizes_TheExtraDistanceMovesAtThePointerGain()
     {
-        // 400 camera px apart: the first 2 hand sizes (120 px) at the shape scale (100/60), the other 280 px at 3 px each
-        var outlines = HandOutline.BuildAll([Hand(), Hand(dx: 400)], Calibration, Area, new Point(1100, 600), [(HandGesture.Open, false), (HandGesture.Open, false)], palmLength: 100);
+        // 150 camera px apart (2.5 hand sizes): 120 px at the shape scale (100/60), 30 px at 3 px each, then a quarter
+        // of the way (30 of 120 px) over to where the calibration puts the hand (knuckle x 775 -> 3·775 + 39.5)
+        var outlines = HandOutline.BuildAll([Hand(), Hand(dx: 150)], Calibration, Area, new Point(1100, 600), [(HandGesture.Open, false), (HandGesture.Open, false)], palmLength: 100);
 
-        float gap = outlines[1].Joints[HandJoint.IndexBase].X - outlines[0].Joints[HandJoint.IndexBase].X;
-        Assert.Equal(120 * 100f / 60 + 280 * 3, gap, 1);
-        // the far hand keeps its own size
-        Assert.Equal(100, Distance(outlines[1].Joints[HandJoint.Wrist], outlines[1].Joints[HandJoint.MiddleBase]), 1);
+        float relative = 1100 + 120 * 100f / 60 + 30 * 3, own = 3 * 775 + 39.5f;
+        Assert.Equal(relative + 0.25f * (own - relative), outlines[1].Joints[HandJoint.IndexBase].X, 1);
+    }
+
+    [Fact]
+    public void BuildAll_FarApart_TheOtherHandSitsWhereTheCalibrationPutsIt_HoweverThePointerHandMoves()
+    {
+        // 400 camera px apart: the far hand's knuckle (x 1025) at 3·1025 + 39.5, wherever the pointer is
+        foreach (var (pointer, dx) in new[] { (new Point(1100, 600), 0f), (new Point(1105, 600), 5f) })
+        {
+            var outlines = HandOutline.BuildAll([Hand(dx), Hand(dx: 400)], Calibration, Area, pointer, [(HandGesture.Open, false), (HandGesture.Open, false)], palmLength: 100);
+
+            Assert.Equal(3 * 1025 + 39.5f, outlines[1].Joints[HandJoint.IndexBase].X, 1);
+            Assert.Equal(3 * 360 - 480.5f, outlines[1].Joints[HandJoint.IndexBase].Y, 1);
+            // the far hand keeps its own size
+            Assert.Equal(100, Distance(outlines[1].Joints[HandJoint.Wrist], outlines[1].Joints[HandJoint.MiddleBase]), 1);
+        }
     }
 
     [Fact]

@@ -40,6 +40,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private readonly int[] _gestureTracks = new int[2];
     private readonly HandOutlineFader _fader = new();
     private readonly HandPinchSpot _pinchSpot = new();
+    private (int Track, Point At) _lastPointer;
 
     // statistics, written on the engine thread
     private long _windowStart = Environment.TickCount64;
@@ -420,8 +421,19 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         }
 
         // the first hand's pinch spot sits at the pointer (the ring is where the click lands); the other keeps its real
-        // distance to it (same scale as the shapes)
-        var outlines = HandOutline.BuildAll(hands, calibration, _area, frame.ScreenPoint, states, palm, spots);
+        // distance to it (same scale as the shapes). While the pointer hand is unsure the pointer holds still, and so
+        // does the hand: placing it by the calibration made it jump away and back
+        Point? pointerAt = frame.ScreenPoint;
+        if (pointerAt is { } at && count > 0)
+        {
+            _lastPointer = (hands[0].TrackId, at);
+        }
+        else if (count > 0 && hands[0].Weak && hands[0].TrackId == _lastPointer.Track)
+        {
+            pointerAt = _lastPointer.At;
+        }
+
+        var outlines = HandOutline.BuildAll(hands, calibration, _area, pointerAt, states, palm, spots);
         var current = new List<(int, HandOutline)>(outlines.Count);
         for (int i = 0; i < outlines.Count; i++)
         {

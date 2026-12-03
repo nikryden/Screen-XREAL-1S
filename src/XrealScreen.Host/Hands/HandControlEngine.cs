@@ -133,7 +133,9 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
                             bool switched = hand is not null && pointerTrack != 0 && hand.TrackId != pointerTrack;
                             pointerTrack = hand?.TrackId ?? 0;
                             // a weak hand (turned on its side) is still tracked and drawn, but must not move or click
-                            var p = pointer.Update(switched || hand is { Weak: true } ? null : hand, frame.TimestampNs / 1e9);
+                            var p = switched
+                                ? pointer.Update(null, frame.TimestampNs / 1e9)
+                                : pointer.Update(hand, frame.TimestampNs / 1e9, hold: hand is { Weak: true });
                             var (state, screen) = Send(p);
                             FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame) { Hands = hands, Timing = tracker.LastTiming });
                         }

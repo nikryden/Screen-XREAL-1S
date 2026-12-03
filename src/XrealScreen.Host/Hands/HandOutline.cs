@@ -24,7 +24,8 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
 
     /// <summary>
     /// Up to this many hand sizes (wrist → middle knuckle) apart in the camera, the gap between two hands is drawn at the
-    /// shape scale; farther apart, the extra distance moves at the pointer's gain.
+    /// shape scale; farther apart, the extra distance moves at the pointer's gain, and over one more such distance the
+    /// other hand moves over to where the calibration puts it.
     /// </summary>
     public const float NearDistance = 2f;
 
@@ -40,7 +41,8 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
     /// follows) goes to <paramref name="pointerAt"/> when given, otherwise to where <paramref name="calibration"/> maps
     /// it. The other hands keep their camera offset from it: at the shape scale while they are near (touching hands
     /// touch; user, 2026-12-02: they were ~10 cm apart when each hand was placed by the calibration), and at the
-    /// pointer's gain beyond <see cref="NearDistance"/> hand sizes, so each hand can reach the whole area.
+    /// pointer's gain beyond <see cref="NearDistance"/> hand sizes, so each hand can reach the whole area. Farther than
+    /// twice that, a hand sits where the calibration puts it, so it no longer moves when only the pointer hand does.
     /// </summary>
     /// <param name="states">Gesture and pressed state per hand, in the order of <paramref name="hands"/>.</param>
     /// <param name="palmLength">Wrist → middle-finger knuckle length in pixels for a hand of average size in this frame.</param>
@@ -98,6 +100,16 @@ public sealed record HandOutline(PointF[] Joints, float FingerRadius, HandSide S
             float d = MathF.Sqrt(ox * ox + oy * oy);
             float f = d <= near ? k : (k * near + (d - near)) / d;
             var at = new PointF(anchor.X + f * (l00 * ox + l01 * oy), anchor.Y + f * (l10 * ox + l11 * oy));
+
+            // far away: where the calibration puts the hand itself. The pointer follows a slow hand at a fraction
+            // (precision zone), so a far hand placed from the pointer slid the other way whenever the pointer hand
+            // moved slowly or shook (user 2026-12-03: a little choppy with two hands in view)
+            float blend = Math.Clamp((d - near) / near, 0f, 1f);
+            if (blend > 0)
+            {
+                var (hu, hv) = calibration.Map(hx, hy);
+                at = new PointF(at.X + blend * (area.X + (float)hu * w - at.X), at.Y + blend * (area.Y + (float)hv * h - at.Y));
+            }
 
             var joints = new PointF[hand.Landmarks.Length];
             for (int j = 0; j < joints.Length; j++)
