@@ -39,6 +39,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
     private readonly HandGestureFilter[] _gestures = [new(), new()];
     private readonly int[] _gestureTracks = new int[2];
     private readonly HandOutlineFader _fader = new();
+    private readonly HandPinchSpot _pinchSpot = new();
 
     // statistics, written on the engine thread
     private long _windowStart = Environment.TickCount64;
@@ -402,6 +403,7 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
         int count = Math.Min(frame.Hands.Count, _gestures.Length);
         var hands = new List<HandResult>(count);
         var states = new List<(HandGesture, bool)>(count);
+        var spots = new List<(float X, float Y)>(count);
         for (int i = 0; i < count; i++)
         {
             var hand = frame.Hands[i];
@@ -414,10 +416,12 @@ public sealed class HandControlService(HandCalibrationStore? store = null) : IAs
             var gesture = _gestures[i].Update(HandGestureClassifier.Classify(hand));
             hands.Add(hand);
             states.Add((gesture, i == 0 ? _buttonDown : gesture == HandGesture.Pinch));
+            spots.Add(_pinchSpot.Locate(hand, gesture == HandGesture.Pinch));
         }
 
-        // the first hand sits at the pointer; the other keeps its real distance to it (same scale as the shapes)
-        var outlines = HandOutline.BuildAll(hands, calibration, _area, frame.ScreenPoint, states, palm);
+        // the first hand's pinch spot sits at the pointer (the ring is where the click lands); the other keeps its real
+        // distance to it (same scale as the shapes)
+        var outlines = HandOutline.BuildAll(hands, calibration, _area, frame.ScreenPoint, states, palm, spots);
         var current = new List<(int, HandOutline)>(outlines.Count);
         for (int i = 0; i < outlines.Count; i++)
         {
