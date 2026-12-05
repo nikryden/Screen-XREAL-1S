@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.CommandLine;
 using System.Diagnostics;
 using XrealScreen.Device.XrealOne;
@@ -193,7 +194,7 @@ internal static class CameraCommands
     private static Command CreateColour()
     {
         var seconds = new Option<double>("--seconds") { Description = "How long to receive.", DefaultValueFactory = _ => 5 };
-        var output = new Option<string?>("--out") { Description = "Save the HEVC stream (Annex-B .hevc; shows your surroundings: keep it private)." };
+        var output = new Option<string?>("--out") { Description = "Save the HEVC stream (Annex-B .hevc; shows your surroundings: keep it private) and <out>.frames.csv (camera time, PC time per message)." };
         var png = new Option<string?>("--png") { Description = "Decode to grayscale (HEVC Video Extensions needed) and save the last picture as PNG (shows your surroundings: keep it private)." };
         var command = new Command("colour", "Colour camera (firmware 2.1.0+): start it over the control port, receive HEVC on 52995, report rate and counters, stop it.") { seconds, output, png };
         command.SetAction(async (parse, ct) =>
@@ -207,6 +208,11 @@ internal static class CameraCommands
             int lastWidth = 0, lastHeight = 0;
             double decodeMs = 0;
             await using var file = path is null ? null : File.Create(path);
+            await using var frames = path is null ? null : new StreamWriter(path + ".frames.csv");
+            if (frames is not null)
+            {
+                await frames.WriteLineAsync("index,camera_ns,counter,utc,bytes").ConfigureAwait(false);
+            }
             var source = new XrealColourCameraSource();
             long count = 0, bytes = 0, counterGaps = 0;
             ulong firstTs = 0, lastTs = 0;
@@ -229,6 +235,7 @@ internal static class CameraCommands
                     if (file is not null)
                     {
                         await file.WriteAsync(m.AccessUnit, cts.Token).ConfigureAwait(false);
+                        await frames!.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"{count - 1},{m.TimestampNs},{m.Counter},{DateTime.UtcNow:O},{m.AccessUnit.Length}")).ConfigureAwait(false);
                     }
 
                     long t0 = System.Diagnostics.Stopwatch.GetTimestamp();

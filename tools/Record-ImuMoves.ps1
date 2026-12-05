@@ -6,12 +6,13 @@
   Run in Windows PowerShell 5.1 (it has System.Speech):
     powershell -ExecutionPolicy Bypass -File tools\Record-ImuMoves.ps1 -Mode standing
     powershell -ExecutionPolicy Bypass -File tools\Record-ImuMoves.ps1 -Mode seated
+    powershell -ExecutionPolicy Bypass -File tools\Record-ImuMoves.ps1 -Mode camera   # G2b: + colour camera, seated then standing
   Output: artifacts\imu\g0\<mode>-<time>.xrcap (+ .xrimu) and <mode>-<time>.labels.csv
   (utc, label, role, seconds). The .xrcap chunks carry wall-clock times, so labels line up with samples.
   Needs: glasses connected, no workspace or head look running, xrs built (dotnet build tools/XrealScreen.Cli).
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('standing', 'seated')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('standing', 'seated', 'camera')][string]$Mode,
     [int]$Repeats = 10,
     [string]$OutDir = ''
 )
@@ -38,13 +39,25 @@ if ($Mode -eq 'standing') {
     Add-Move 'walk_in_place_fast' 'out' 'Now faster, like running' 15
     Add-Move 'still' 'return' 'Stop and stand still' 4
 }
+elseif ($Mode -eq 'camera') {
+    # G2b: can the colour camera see leans and steps? Seated first, then standing; hands down, out of view.
+    foreach ($dir in 'forward', 'back', 'left', 'right') {
+        foreach ($i in 1..6) { Add-Move "lean_$dir" 'out' "Lean $dir" 3; Add-Move 'upright' 'return' 'Upright' 3 }
+    }
+    Add-Move 'free_look' 'out' 'Look around freely while sitting, but do not lean. Forty seconds.' 40
+    Add-Move 'stand_transition' 'out' 'Now stand up, in the middle, and look ahead.' 8
+    foreach ($i in 1..5) { Add-Move 'step_forward' 'out' 'Step forward' 3.5; Add-Move 'step_back' 'return' 'Back' 3.5 }
+    foreach ($i in 1..5) { Add-Move 'step_left' 'out' 'Step left' 3.5; Add-Move 'step_right' 'return' 'Middle' 3.5 }
+    foreach ($i in 1..5) { Add-Move 'step_right' 'out' 'Step right' 3.5; Add-Move 'step_left' 'return' 'Middle' 3.5 }
+    Add-Move 'free_look' 'out' 'Look around freely while standing, but do not step. Forty seconds.' 40
+}
 else {
     foreach ($dir in 'forward', 'back', 'left', 'right') {
         foreach ($i in 1..$Repeats) { Add-Move "lean_$dir" 'out' "Lean $dir" 3; Add-Move 'upright' 'return' 'Upright' 3 }
     }
     foreach ($i in 1..5) { Add-Move 'double_nod' 'out' 'Nod twice' 4 }
 }
-Add-Move 'free_look' 'out' 'Now look around freely, like in a game, but do not step or lean. One minute.' 60
+if ($Mode -ne 'camera') { Add-Move 'free_look' 'out' 'Now look around freely, like in a game, but do not step or lean. One minute.' 60 }
 Add-Move 'end' 'out' 'Done. Thank you.' 2
 
 $total = [int][Math]::Ceiling(($moves | ForEach-Object { $_[3] } | Measure-Object -Sum).Sum) + 12
@@ -57,8 +70,14 @@ if (-not (Test-Path $xrs)) { throw "xrs not built: dotnet build tools/XrealScree
 Write-Host "Recording $total s to $base.xrcap"
 $proc = Start-Process -FilePath $xrs -ArgumentList @('imu', 'record', '--seconds', $total, '--out', "$base.xrcap", '--note', "M10-G0-$Mode") `
     -NoNewWindow -PassThru -RedirectStandardOutput "$base.xrs.log" -RedirectStandardError "$base.xrs.err"
+$cam = $null
+if ($Mode -eq 'camera') {
+    $cam = Start-Process -FilePath $xrs -ArgumentList @('camera', 'colour', '--seconds', $total, '--out', "$base.hevc") `
+        -NoNewWindow -PassThru -RedirectStandardOutput "$base.cam.log" -RedirectStandardError "$base.cam.err"
+}
 $voice.Speak("Recording $Mode moves for about $([Math]::Round($total / 60)) minutes. Make sure the cable has slack. Stand in the middle and look ahead.")
 if ($proc.HasExited) { throw "xrs stopped: $(Get-Content "$base.xrs.err" -Raw) $(Get-Content "$base.xrs.log" -Raw)" }
+if ($cam -and $cam.HasExited) { $proc.Kill(); throw "camera stopped: $(Get-Content "$base.cam.err" -Raw) $(Get-Content "$base.cam.log" -Raw)" }
 
 $rows = New-Object System.Collections.Generic.List[string]
 $rows.Add('utc,label,role,seconds')
@@ -75,5 +94,6 @@ foreach ($m in $moves) {
 
 $rows | Set-Content -Encoding UTF8 "$base.labels.csv"
 $proc.WaitForExit()
+if ($cam) { $cam.WaitForExit(); Get-Content "$base.cam.log" -Tail 2 }
 Write-Host "Saved: $base.xrcap, $base.xrimu, $base.labels.csv"
 Get-Content "$base.xrs.log" -Tail 3
