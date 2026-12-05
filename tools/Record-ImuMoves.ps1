@@ -1,0 +1,79 @@
+<#
+.SYNOPSIS
+  M10 G0: records the glasses' IMU while a voice tells you which body move to make, and writes
+  the move labels with wall-clock times next to the recording (for the step detector).
+.DESCRIPTION
+  Run in Windows PowerShell 5.1 (it has System.Speech):
+    powershell -ExecutionPolicy Bypass -File tools\Record-ImuMoves.ps1 -Mode standing
+    powershell -ExecutionPolicy Bypass -File tools\Record-ImuMoves.ps1 -Mode seated
+  Output: artifacts\imu\g0\<mode>-<time>.xrcap (+ .xrimu) and <mode>-<time>.labels.csv
+  (utc, label, role, seconds). The .xrcap chunks carry wall-clock times, so labels line up with samples.
+  Needs: glasses connected, no workspace or head look running, xrs built (dotnet build tools/XrealScreen.Cli).
+#>
+param(
+    [Parameter(Mandatory)][ValidateSet('standing', 'seated')][string]$Mode,
+    [int]$Repeats = 10,
+    [string]$OutDir = (Join-Path $PSScriptRoot '..\artifacts\imu\g0')
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$voice.Rate = 1
+
+# (label, role, spoken text, seconds until the next prompt)
+$moves = New-Object System.Collections.Generic.List[object]
+function Add-Move($label, $role, $text, $seconds) { $moves.Add(@($label, $role, $text, $seconds)) }
+
+if ($Mode -eq 'standing') {
+    foreach ($i in 1..$Repeats) { Add-Move 'step_forward' 'out' 'Step forward' 3.5; Add-Move 'step_back' 'return' 'Back' 3.5 }
+    foreach ($i in 1..$Repeats) { Add-Move 'step_back' 'out' 'Step back' 3.5; Add-Move 'step_forward' 'return' 'Forward' 3.5 }
+    foreach ($i in 1..$Repeats) { Add-Move 'step_left' 'out' 'Step left' 3.5; Add-Move 'step_right' 'return' 'Middle' 3.5 }
+    foreach ($i in 1..$Repeats) { Add-Move 'step_right' 'out' 'Step right' 3.5; Add-Move 'step_left' 'return' 'Middle' 3.5 }
+    foreach ($i in 1..5) { Add-Move 'crouch' 'out' 'Crouch' 3; Add-Move 'stand_up' 'return' 'Stand up' 3 }
+    foreach ($i in 1..5) { Add-Move 'hop' 'out' 'Hop' 4 }
+    foreach ($i in 1..5) { Add-Move 'double_nod' 'out' 'Nod twice' 4 }
+    Add-Move 'walk_in_place_slow' 'out' 'Walk in place, slowly' 20
+    Add-Move 'walk_in_place_fast' 'out' 'Now faster, like running' 15
+    Add-Move 'still' 'return' 'Stop and stand still' 4
+}
+else {
+    foreach ($dir in 'forward', 'back', 'left', 'right') {
+        foreach ($i in 1..$Repeats) { Add-Move "lean_$dir" 'out' "Lean $dir" 3; Add-Move 'upright' 'return' 'Upright' 3 }
+    }
+    foreach ($i in 1..5) { Add-Move 'double_nod' 'out' 'Nod twice' 4 }
+}
+Add-Move 'free_look' 'out' 'Now look around freely, like in a game, but do not step or lean. One minute.' 60
+Add-Move 'end' 'out' 'Done. Thank you.' 2
+
+$total = [int][Math]::Ceiling(($moves | ForEach-Object { $_[3] } | Measure-Object -Sum).Sum) + 12
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$base = Join-Path (Resolve-Path $OutDir) "$Mode-$stamp"
+$xrs = Join-Path $PSScriptRoot '..\tools\XrealScreen.Cli\bin\Debug\net10.0-windows10.0.26100.0\xrs.exe'
+if (-not (Test-Path $xrs)) { throw "xrs not built: dotnet build tools/XrealScreen.Cli" }
+
+Write-Host "Recording $total s to $base.xrcap"
+$voice.Speak("Recording $Mode moves for about $([Math]::Round($total / 60)) minutes. Make sure the cable has slack. Stand in the middle and look ahead.")
+$proc = Start-Process -FilePath $xrs -ArgumentList @('imu', 'record', '--seconds', $total, '--out', "$base.xrcap", '--note', "M10 G0 $Mode") `
+    -NoNewWindow -PassThru -RedirectStandardOutput "$base.xrs.log" -RedirectStandardError "$base.xrs.err"
+Start-Sleep -Seconds 5
+if ($proc.HasExited) { throw "xrs stopped: $(Get-Content "$base.xrs.err" -Raw) $(Get-Content "$base.xrs.log" -Raw)" }
+
+$rows = New-Object System.Collections.Generic.List[string]
+$rows.Add('utc,label,role,seconds')
+$n = 0
+foreach ($m in $moves) {
+    $n++
+    $t0 = [DateTime]::UtcNow
+    $rows.Add(('{0:o},{1},{2},{3}' -f $t0, $m[0], $m[1], $m[3]))
+    Write-Host ("[{0}/{1}] {2}" -f $n, $moves.Count, $m[2])
+    $voice.Speak($m[2])
+    $left = $m[3] - ([DateTime]::UtcNow - $t0).TotalSeconds
+    if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
+}
+
+$rows | Set-Content -Encoding UTF8 "$base.labels.csv"
+$proc.WaitForExit()
+Write-Host "Saved: $base.xrcap, $base.xrimu, $base.labels.csv"
+Get-Content "$base.xrs.log" -Tail 3

@@ -173,11 +173,12 @@ Goal: in head look (Games page), real steps move the character and, with hand co
 
 | Body move | Action (Skyrim default keys, verify in the game) |
 |---|---|
-| 1 step forward | walk forward (hold W) |
-| 2 steps forward (or a 2nd while walking) | run / sprint (W + sprint key) |
+| 1 step forward | move forward (hold W; Skyrim runs by default) |
+| 2 steps forward (or a 2nd while moving) | sprint (W + sprint key) |
 | 1 step back while moving | stop (release W) |
 | 1 step back while standing | walk backward (hold S); next step back stops |
-| 1 step left / right | strafe one step (A / D for the length of a step) |
+| 1 step left / right | strafe (hold A / D) until a step back to the middle |
+| Seated: lean forward / back / left / right | the same as the steps (lean back upright = step back to the middle) |
 | *Idea:* crouch (head drops > 20 cm) | sneak toggle (Ctrl) |
 | *Idea:* hop (quick head rise) | jump (Space) |
 | *Idea:* walk in place (head bob) | walk while bobbing, run when faster; fallback if single steps are too noisy, and needs no space |
@@ -204,19 +205,20 @@ Combat mode is the app's own state (no game state is read): it changes with the 
 
 | Step | Work | Exit criterion | Budget |
 |---|---|---|---|
-| G0 | Record IMU (`xrs imu record`) with spoken prompts: 10× each step direction, crouch, hop, walk in place, plus 2 min of normal head look | labelled `.xrimu` fixtures; decision single steps vs walk in place | 40k / 15k |
+| G0 | Record IMU (`xrs imu record`) with spoken prompts, standing (10× each step direction, crouch, hop, double nod, walk in place, 1 min free look) and seated (10× each lean, double nod, 1 min free look) | labelled `.xrimu` fixtures; decision single steps vs walk in place | 40k / 15k |
 | G1 | Input layer: scan-code keys + mouse buttons, press / release / hold / tap / toggle, focus check, release-all; JSON profile + Skyrim default | unit tests; Notepad test (keys only reach the focused window) | 60k / 30k |
 | G2 | `StepDetector` on the recordings (gravity-free world-frame acceleration from the tracker) + `xrs imu steps` live view | replay tests: ≥ 9/10 steps right, 0 false steps in the head-look recording | 80k / 35k |
 | G3 | Games page: Body moves on/off per trigger, live trigger readout; wired to head look | user walks in Skyrim with the glasses | 60k / 25k |
 | G4 | `HandGestureEvents` on the E11 tracker: hold, release, double, swing, point-flick (camera recordings `.xrcam` as fixtures) | replay tests + `xrs hands` live readout | 80k / 35k |
 | G5 | Game hands mode + Skyrim combat profile | user: charge + cast, swing, favourites, map in Skyrim | 50k / 20k |
-| G6 | Ideas the user picks from the tables | per idea | 40k / 15k |
+| G6 | All ideas from the tables | per idea | 40k / 15k |
+| G7 | Setting: when a game from a list (default Skyrim SE / AE / LE executables) starts while the app runs, start head look + hand control (game hands mode); stop when it exits | user starts Skyrim, both start by themselves | 40k / 15k |
 
 Token savers: fixtures first, so tuning runs on replays, not on the glasses; reuse the E11 tracker and the head-look engine (no new models); build only the projects touched; one-line replies per step; one glasses test per step.
 
 **Risks:** a step from a head IMU may look like a lean or a nod (G0 decides; walk in place is the fallback); the USB cable limits steps to about one in each direction; hands must stay in the camera's view, and fast swings blur at 30 fps; the glasses' USB network froze once with the camera on (2026-12-05).
 
-**Open questions (user):** standing or seated? walk vs run vs sprint (Skyrim runs by default; is 1 step = run and 2 = sprint?); does a side step strafe once or keep strafing until a step back to the middle?
+**User answers (2026-12-05):** plays both standing and seated (seated: lean the upper body instead of stepping, recorded in G0); Skyrim runs by default, so 1 step = run, 2 steps = sprint; a side step keeps strafing until a step back to the middle; all ideas wanted (G6). New: a setting that starts head look and hand control when Skyrim starts while the app runs (G7).
 
 ## Later
 - Glasses-side reprojection for App head tracking: XREAL renders SBS 3840×1080@60 with 75 ms prediction and 5 % overfill and writes per-frame pose metadata into the top pixel row so the glasses warp to the latest pose (`xreal-sdk-reference.md` §2); needs the metadata format
