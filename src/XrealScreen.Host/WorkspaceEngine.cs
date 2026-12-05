@@ -44,6 +44,8 @@ public sealed record WorkspaceSummary(PresenterStats? Render, long CapturedFrame
 /// </summary>
 public sealed class WorkspaceEngine : IAsyncDisposable
 {
+    private static readonly TimeSpan TrackingRetryDelay = TimeSpan.FromSeconds(2);
+
     private readonly Lock _poseLock = new();
     private CancellationTokenSource? _stopCts;
     private Task? _runTask;
@@ -523,12 +525,44 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 var tracker = _tracker;
                 trackingTask = Task.Run(async () =>
                 {
-                    await foreach (var sample in imu.ReadAsync(stopTracking.Token).ConfigureAwait(false))
+                    // Reconnect until stopped: the glasses can drop or silence the IMU stream mid-session
+                    // ([verified-hw] 2026-12-05); without this the screens froze until Stop.
+                    string? outage = null;
+                    while (true)
                     {
-                        var pose = tracker.Update(sample);
-                        lock (_poseLock)
+                        try
                         {
-                            _latest = pose;
+                            await foreach (var sample in imu.ReadAsync(stopTracking.Token).ConfigureAwait(false))
+                            {
+                                if (outage is not null)
+                                {
+                                    outage = null;
+                                    Info("tracking: glasses connected again");
+                                }
+
+                                var pose = tracker.Update(sample);
+                                lock (_poseLock)
+                                {
+                                    _latest = pose;
+                                }
+                            }
+
+                            ReportOutage("the IMU stream ended");
+                        }
+                        catch (IOException ex)
+                        {
+                            ReportOutage(ex.Message);
+                        }
+
+                        await Task.Delay(TrackingRetryDelay, stopTracking.Token).ConfigureAwait(false);
+                    }
+
+                    void ReportOutage(string error)
+                    {
+                        if (outage != error)
+                        {
+                            outage = error;
+                            Info($"tracking: {error} (retrying every {TrackingRetryDelay.TotalSeconds:0} s)");
                         }
                     }
                 }, stopTracking.Token);

@@ -63,11 +63,7 @@ public sealed class XrealColourCameraSource(XrealColourCameraOptions? options = 
         {
             var endpoints = _options.Endpoints;
             using var video = new TcpClient { NoDelay = true, ReceiveBufferSize = 4 * 1024 * 1024 };
-            using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connectCts.CancelAfter(_options.ConnectTimeout);
-                await video.ConnectAsync(endpoints.Host, endpoints.ColourVideoPort, connectCts.Token).ConfigureAwait(false);
-            }
+            await GlassesTcp.ConnectAsync(video, endpoints.Host, endpoints.ColourVideoPort, _options.ConnectTimeout, "Colour camera", cancellationToken).ConfigureAwait(false);
 
             control = await XrealControlClient.ConnectAsync(endpoints, _options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
             try
