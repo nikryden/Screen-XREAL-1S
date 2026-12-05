@@ -14,8 +14,21 @@ Method (first pass, scratchpad script): gravity in the head frame tracked by a g
 | Seated lean left / right | 0.19 ± 0.14 / 0.18 ± 0.17 m sideways | 0.14 m | weak |
 | Seated lean back | 0.06 ± 0.18 m | — | not seen |
 
-- The accelerometer sign is the opposite of the kinematic direction in this pipeline (every move came out mirrored, consistently) [verified-hw]; the detector must flip it.
 - A plain sliding threshold on the displacement found 59/80 steps at 0.15 m but with 84 wrong-direction and 48 other false triggers: a step is not just a displacement (each step also has a deceleration phase and a vertical dip) [verified-hw].
 - Seated leans mostly rotate the head; the IMU only sees a short translation [verified-hw]. Head **roll** (tilt) is unused by head look and may be a cleaner seated strafe [hypothesis].
 
-**Decision for G2:** single steps, event-based: use the app's own orientation (`HeadTracker`, Madgwick) for gravity, detect the acceleration impulse of a step and integrate from just before it, reject windows with a fast pitch swing (nods). Walk in place (band-passed vertical bounce) for "keep running", as the fallback for forward. Seated: head roll for strafe, lean forward / back as events with the same detector [hypothesis until G2's replay tests].
+## G2 detector on the same recordings [verified-hw replay]
+`Core.Gaming.BodyMoveDetector` with the app's `HeadTracker` (world-frame acceleration minus a slow gravity estimate; the first-pass mirroring was an artefact of that script, the tracker path needs no sign flip). Replay: `xrs imu moves <file.xrcap>` (scores against `<file>.labels.csv`; thresholds as options; `--cut` writes test clips).
+
+| Move | Right | False / wrong |
+|---|---|---|
+| Step forward / back | 16/20 / 20/20 | 0 |
+| Step left / right | 18/20 / 17/20 | 0 |
+| Crouch / stand up | 5/5 / 5/5 | 0 |
+| Double nod, hop, slow walk in place, 1 min free look | — | 0 |
+| Run in place | `WalkingInPlace` on while running, off when still | — |
+| Seated leans (all) | 2/40 | 0 (78 rejected as head rotation) |
+
+Rules that made it work: forward / back steps sway sideways up to 0.26 m (weight shift), so a side step needs ≥ 0.2 m sideways **and** < 35 % of that forward, otherwise only the forward part decides (≥ 0.12 m); reject when the head tilts faster than 28 °/s or turns faster than 45 °/s during the move (steps: ≤ 27 / ≤ 16); no moves for 2 s after start, and then only after the head was at rest (no half moves). A lower forward threshold (0.08 m) finds 20/20 forward steps but gives 2 false steps per minute of free look.
+
+**Seated:** the head IMU cannot tell a lean from looking (leans are head rotation). Head roll (tilt) reaches 17–23° in seated side leans, but free look reached 29° too, so roll strafing needs a hold rule [hypothesis]. Seated movement goes to the user's choice in G3 (hand gesture, roll-and-hold, or keyboard).

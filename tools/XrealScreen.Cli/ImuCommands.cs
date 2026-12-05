@@ -20,6 +20,7 @@ internal static class ImuCommands
         imu.Subcommands.Add(CreateReplay());
         imu.Subcommands.Add(CreateSynth());
         imu.Subcommands.Add(HeadMouseCommands.Create());
+        imu.Subcommands.Add(BodyMoveCommands.Create());
         return imu;
     }
 
