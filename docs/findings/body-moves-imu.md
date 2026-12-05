@@ -32,3 +32,15 @@ Method (first pass, scratchpad script): gravity in the head frame tracked by a g
 Rules that made it work: forward / back steps sway sideways up to 0.26 m (weight shift), so a side step needs ≥ 0.2 m sideways **and** < 35 % of that forward, otherwise only the forward part decides (≥ 0.12 m); reject when the head tilts faster than 28 °/s or turns faster than 45 °/s during the move (steps: ≤ 27 / ≤ 16); no moves for 2 s after start, and then only after the head was at rest (no half moves). A lower forward threshold (0.08 m) finds 20/20 forward steps but gives 2 false steps per minute of free look.
 
 **Seated:** the head IMU cannot tell a lean from looking (leans are head rotation). Head roll (tilt) reaches 17–23° in seated side leans, but free look reached 29° too, so roll strafing needs a hold rule [hypothesis]. Seated movement goes to the user's choice in G3 (hand gesture, roll-and-hold, or keyboard).
+
+## G2b: colour camera next to the IMU [verified-hw, 2026-12-05]
+Recording `Record-ImuMoves.ps1 -Mode camera` (6× each seated lean, 40 s seated free look, 5× each step direction, 40 s standing free look; colour camera 1280×720 HEVC, 30.3 fps, 17 Mbit/s, 10,448 pictures, no gaps; 175 extra small messages = parameter sets, no picture). Method (scratchpad script, OpenCV 5): corners tracked frame to frame at 640×360, similarity fit with RANSAC (median 111 inliers), image shift minus the shift predicted from the gyro (fitted on free look; camera about 60 ms behind the IMU), zoom minus a rotation-only model; sums over 1.6 s windows.
+
+| Move | Zoom (1.6 s) | Free look zoom p99 (seated / standing) |
+|---|---|---|
+| Step forward / back | +29 % / −29 % (sd 1) | 19 % / 36 % |
+| Seated lean forward / back | +133 % (sd 88) / +18 % | 19 % |
+| Seated lean left / right | +9 % / −4 % | 19 % |
+
+- Removing rotation from the image shift works (free look 6.5 → 2.9 px per frame), but the zoom estimate still moves 19–36 % during free look (fast turns, blur, lens distortion), so neither leans nor steps separate from looking with this 2D method.
+- Not pursued: real visual odometry (feature depth, essential matrix with the gyro as rotation prior) might, but it is a multi-step project [hypothesis] — ROADMAP "Later".

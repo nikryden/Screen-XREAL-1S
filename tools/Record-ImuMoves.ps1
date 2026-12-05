@@ -14,6 +14,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('standing', 'seated', 'camera')][string]$Mode,
     [int]$Repeats = 10,
+    [int]$ReadySeconds = 10,
     [string]$OutDir = ''
 )
 
@@ -67,6 +68,9 @@ $base = Join-Path (Resolve-Path $OutDir) "$Mode-$stamp"
 $xrs = Join-Path $PSScriptRoot '..\tools\XrealScreen.Cli\bin\Debug\net10.0-windows10.0.26100.0\xrs.exe'
 if (-not (Test-Path $xrs)) { throw "xrs not built: dotnet build tools/XrealScreen.Cli" }
 
+Write-Host "Get ready: recording starts in $ReadySeconds s"
+$voice.Speak("Get ready. The recording starts in $ReadySeconds seconds.")
+Start-Sleep -Seconds $ReadySeconds
 Write-Host "Recording $total s to $base.xrcap"
 $proc = Start-Process -FilePath $xrs -ArgumentList @('imu', 'record', '--seconds', $total, '--out', "$base.xrcap", '--note', "M10-G0-$Mode") `
     -NoNewWindow -PassThru -RedirectStandardOutput "$base.xrs.log" -RedirectStandardError "$base.xrs.err"
