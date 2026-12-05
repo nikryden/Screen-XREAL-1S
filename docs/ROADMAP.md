@@ -166,6 +166,58 @@ Built (2026-12-02, `feature/hand-outlines`): `HandTracker.MaxHands` (1–2, `Pro
 - [ ] Hand control with outlines on: target test not worse than without; CPU of two hands measured
 - [ ] Toggle off = one hand tracked again and no overlay window left
 
+## M10 Game controls from steps and hands (planned 2026-12-05, ADR-0017 Proposed)
+Goal: in head look (Games page), real steps move the character and, with hand control on, hand gestures fight. Off by default; every trigger can be switched off; every held key is released on stop, focus loss, IMU stall, lost hand and Ctrl+Alt+H off. Needs E11 (two hands, L/R, gestures) merged first.
+
+**Body (glasses IMU)** — user's rules, then ideas:
+
+| Body move | Action (Skyrim default keys, verify in the game) |
+|---|---|
+| 1 step forward | walk forward (hold W) |
+| 2 steps forward (or a 2nd while walking) | run / sprint (W + sprint key) |
+| 1 step back while moving | stop (release W) |
+| 1 step back while standing | walk backward (hold S); next step back stops |
+| 1 step left / right | strafe one step (A / D for the length of a step) |
+| *Idea:* crouch (head drops > 20 cm) | sneak toggle (Ctrl) |
+| *Idea:* hop (quick head rise) | jump (Space) |
+| *Idea:* walk in place (head bob) | walk while bobbing, run when faster; fallback if single steps are too noisy, and needs no space |
+| *Idea:* double nod | activate (E) |
+
+**Hands (Eye camera, hand control on)** — "game hands" mode: the pointer does not move, gestures send keys and buttons:
+
+| Gesture | Action |
+|---|---|
+| Left fist (hold), open | charge the left-hand spell, cast on open (hold / release left mouse button = left hand in Skyrim) |
+| Right hand fast swing | attack with the right hand (right mouse button) |
+| *Idea:* right fist held during the swing | power attack (hold the button) |
+| Point + flick up / down | next / previous favourite (hotkeys 1–8, cycled by the app) |
+| Open palm shown twice quickly | map (M) |
+| *Idea:* both palms pushed forward | shout (Z) |
+| *Idea:* pinch | activate: doors, loot, talk (E) |
+| *Idea:* left open palm held up | block (hold left mouse button, with a shield or weapon in the left hand) |
+| *Idea:* both fists, then open | draw / sheathe the weapon (R) and switch the app's combat mode |
+| *Idea:* open palm swipe left / right | menu tabs / back (Tab) |
+
+Combat mode is the app's own state (no game state is read): it changes with the draw/sheathe gesture; a hotkey resyncs it.
+
+**Steps** — budget = new input / output tokens (ROADMAP token log); stop and ask at > 80 % over:
+
+| Step | Work | Exit criterion | Budget |
+|---|---|---|---|
+| G0 | Record IMU (`xrs imu record`) with spoken prompts: 10× each step direction, crouch, hop, walk in place, plus 2 min of normal head look | labelled `.xrimu` fixtures; decision single steps vs walk in place | 40k / 15k |
+| G1 | Input layer: scan-code keys + mouse buttons, press / release / hold / tap / toggle, focus check, release-all; JSON profile + Skyrim default | unit tests; Notepad test (keys only reach the focused window) | 60k / 30k |
+| G2 | `StepDetector` on the recordings (gravity-free world-frame acceleration from the tracker) + `xrs imu steps` live view | replay tests: ≥ 9/10 steps right, 0 false steps in the head-look recording | 80k / 35k |
+| G3 | Games page: Body moves on/off per trigger, live trigger readout; wired to head look | user walks in Skyrim with the glasses | 60k / 25k |
+| G4 | `HandGestureEvents` on the E11 tracker: hold, release, double, swing, point-flick (camera recordings `.xrcam` as fixtures) | replay tests + `xrs hands` live readout | 80k / 35k |
+| G5 | Game hands mode + Skyrim combat profile | user: charge + cast, swing, favourites, map in Skyrim | 50k / 20k |
+| G6 | Ideas the user picks from the tables | per idea | 40k / 15k |
+
+Token savers: fixtures first, so tuning runs on replays, not on the glasses; reuse the E11 tracker and the head-look engine (no new models); build only the projects touched; one-line replies per step; one glasses test per step.
+
+**Risks:** a step from a head IMU may look like a lean or a nod (G0 decides; walk in place is the fallback); the USB cable limits steps to about one in each direction; hands must stay in the camera's view, and fast swings blur at 30 fps; the glasses' USB network froze once with the camera on (2026-12-05).
+
+**Open questions (user):** standing or seated? walk vs run vs sprint (Skyrim runs by default; is 1 step = run and 2 = sprint?); does a side step strafe once or keep strafing until a step back to the middle?
+
 ## Later
 - Glasses-side reprojection for App head tracking: XREAL renders SBS 3840×1080@60 with 75 ms prediction and 5 % overfill and writes per-frame pose metadata into the top pixel row so the glasses warp to the latest pose (`xreal-sdk-reference.md` §2); needs the metadata format
 - Glasses buttons as app hotkeys (photo, recenter, menu events) and pause on take-off (wear sensor) (`xreal-sdk-reference.md` §6)

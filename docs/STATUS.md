@@ -40,6 +40,8 @@
 - 352/352 tests.
 
 ## Next steps
+**Planned next (2026-12-05): M10 game controls from steps and hands** (ROADMAP M10, ADR-0017 Proposed, branch `docs/game-controls-plan` stacked on `feature/hand-outlines`). Starts after E11 is merged: first the user answers the M10 open questions, then G0 (IMU step recordings).
+
 **START HERE (2026-12-03, later): hand outlines M9 E11 on `feature/hand-outlines` (pushed, PR not opened).** Speed is solved (3–12 ms per frame, 29–30 frames/s). Ask the user for the next glasses test (app rebuilt; restart XrealScreen incl. tray): (1) two hands in view — still choppy? If yes: is it the outlines, the mouse pointer, or both, and does "unsure" show in the stats line when it happens? (2) pinch ring: after one pinch, is the ring on the pointer and do clicks land there? (3) fast moves — fewer misses? (4) a hand turned on its side — still lost, and is it the left or the right hand? Then: legal-security-reviewer on the DirectML dependency before the PR is merged; user opens the PR.
 
 **START HERE (fresh session, 2026-11-28 handoff).** PRs for control port + connect check are merged. Branch `feature/fork-small-ports` (step C, all four fork ports) is pushed, PR not opened yet (https://github.com/nikryden/Screen-XREAL-1S/pull/new/feature/fork-small-ports): C1 One EDID, C2 capture by device name + retry, C3 windows back to the desk, C4 screen hotkeys — all built and unit-tested, **not yet run on the glasses**.
@@ -121,3 +123,4 @@ Older steps:
 | 2026-12-02 | Claude | E11 latency: newest camera frame only, weak hands kept + fade-out, hand models on the graphics card (ONNX Runtime DirectML 1.24.4, CPU fallback; Windows ML onnxruntime.dll dropped from the app); 7 tests. |
 | 2026-12-03 | Claude | E11 speed: Vision always optimized (Debug build was the 12–33 ms), SIMD blur, weak hands 1 s, region lead, palm search every frame on the card, time split on the Hands page; 6 tests. Then the pinch ring at the pointer (`HandPinchSpot`, learned per hand); 5 tests. Then two hands without jumps (far hand by the calibration, pointer holds through unsure frames); 2 tests. |
 | 2026-12-05 | Claude | Glasses USB network froze mid-game (head look stopped, restart failed with "operation canceled"): IMU stall timeout, workspace IMU retry, clear connect-timeout message; finding; 2 tests. |
+| 2026-12-05 | Claude | Plan M10: steps move the character, hand gestures fight (Skyrim first); ADR-0017 Proposed; steps G0–G6 with token budgets. |
