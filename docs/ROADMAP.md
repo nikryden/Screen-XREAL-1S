@@ -92,6 +92,7 @@ Facts: `docs/findings/xreal-eye-camera.md`. Order: E0 → E1 → E2 → E3 → E
 | Fix: UltraWide by the native mode (2048×1080 in 32:9 read as Off; Core/Host/App/engine, tests, docs); no budget set up front (user bug report) | 2026-11-28 | 19 | 25,345 | 2,526,989 | 13,213 |
 | E11 hand outlines (tracker 2 hands, gestures, overlay, Hands page, CLI, 23 tests, desktop check, docs); no budget set up front (user feature request) | 2026-12-02 | 55 | 190,489 | 7,910,391 | 90,618 |
 | E11 follow-ups from 3 glasses tries (gap, reach, newest frame, weak hands + fade, DirectML on the graphics card, 14 tests, docs); no budget set up front | 2026-12-02 | 58 | 102,298 | 15,689,149 | 71,066 |
+| M10 plan update + G0 recordings/analysis + G1 input layer (budget G0+G1 100k / 45k) | 2026-12-05 | 48 | 60,618 | 9,268,469 | 47,074 |
 
 **E0 Camera feed foundation**
 Built (2026-10-29, `feature/eye-camera-e0`): `EyeFrameFramer`, pooled `EyeFrame`, `XrealEyeCameraSource` (reconnect is left to the caller, like `XrealOneImuSource`) and `.xrcam` (`XrcamWriter`/`XrcamReader`) in `Device.XrealOne`; `xrs camera snapshot | record | live`; tests on synthetic frames (no real room images in the repo); **glasses info**: `ControlWire` + `XrealControlClient` (port 52999, read-only GETs) + `GlassesInfo`/`GlassesCalibration` → `xrs device info` and a **Glasses** card on the app's Device page (software + DSP version, serial number, cameras with field of view, calibration date) — **no update check**.
@@ -205,8 +206,8 @@ Combat mode is the app's own state (no game state is read): it changes with the 
 
 | Step | Work | Exit criterion | Budget |
 |---|---|---|---|
-| G0 | Record IMU (`xrs imu record`) with spoken prompts, standing (10× each step direction, crouch, hop, double nod, walk in place, 1 min free look) and seated (10× each lean, double nod, 1 min free look) | labelled `.xrimu` fixtures; decision single steps vs walk in place | 40k / 15k |
-| G1 | Input layer: scan-code keys + mouse buttons, press / release / hold / tap / toggle, focus check, release-all; JSON profile + Skyrim default | unit tests; Notepad test (keys only reach the focused window) | 60k / 30k |
+| G0 | Record IMU (`xrs imu record`) with spoken prompts, standing (10× each step direction, crouch, hop, double nod, walk in place, 1 min free look) and seated (10× each lean, double nod, 1 min free look) | labelled `.xrimu` fixtures; decision single steps vs walk in place | 40k / 15k | **Done 2026-12-05:** side steps, crouch, fast walk in place separable; forward/back and seated leans need G2 (`docs/findings/body-moves-imu.md`).
+| G1 | Input layer: scan-code keys + mouse buttons, press / release / hold / tap / toggle, focus check, release-all; JSON profile + Skyrim default | unit tests; Notepad test (keys only reach the focused window) | 60k / 30k | **Done 2026-12-05:** `Core.Gaming.GameProfile`/`GameInput`, `Sdk.GameInputInjector` + `ForegroundProgram`, 15 tests; live check moves to G3.
 | G2 | `StepDetector` on the recordings (gravity-free world-frame acceleration from the tracker) + `xrs imu steps` live view | replay tests: ≥ 9/10 steps right, 0 false steps in the head-look recording | 80k / 35k |
 | G3 | Games page: Body moves on/off per trigger, live trigger readout; wired to head look | user walks in Skyrim with the glasses | 60k / 25k |
 | G4 | `HandGestureEvents` on the E11 tracker: hold, release, double, swing, point-flick (camera recordings `.xrcam` as fixtures) | replay tests + `xrs hands` live readout | 80k / 35k |

@@ -47,7 +47,7 @@ Only PID `0x043E` was seen; `0x043D` (from XRLinuxDriver) remains [from-GPL:fact
 - After about 5 minutes of head look in Skyrim with hand control on (colour camera, HEVC on 52995, plus the IMU on 52998), the IMU stream went silent **without the connection closing**. The glasses were not warm.
 - The glasses then answered nothing on the USB network: no ping to 169.254.2.1, ARP stuck in "Probe", TCP connects to 52996/52998/52999 timed out, and the adapter received 0 bytes while Windows kept sending. The NCM adapter (`MI_01`) stayed "Up", every USB interface stayed OK, Windows logged no USB or network error, and the **picture in the glasses kept working**.
 - Cause unknown: the camera stream's load on the link is a [hypothesis], not shown.
-- Recovery: replug or restart; which one is enough is not yet known.
+- Recovery: unplugging and replugging the USB cable is enough (no glasses restart) [verified-hw] 2026-12-05.
 - App consequence: a TCP read on the silent link waits forever, so every stream needs a stall timeout and a retry (IMU: 1.5 s, `XrealOneImuOptions.StallTimeout`; colour video: 4 s). A connect timeout now says the link may have stopped and to replug (`GlassesTcp`).
 
 ## OSD (glasses menu) relevant to us

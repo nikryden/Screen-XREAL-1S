@@ -13,10 +13,11 @@
 param(
     [Parameter(Mandatory)][ValidateSet('standing', 'seated')][string]$Mode,
     [int]$Repeats = 10,
-    [string]$OutDir = (Join-Path $PSScriptRoot '..\artifacts\imu\g0')
+    [string]$OutDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\artifacts\imu\g0' } # $PSScriptRoot is empty in param defaults on PS 5.1
 Add-Type -AssemblyName System.Speech
 $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voice.Rate = 1
@@ -54,10 +55,9 @@ $xrs = Join-Path $PSScriptRoot '..\tools\XrealScreen.Cli\bin\Debug\net10.0-windo
 if (-not (Test-Path $xrs)) { throw "xrs not built: dotnet build tools/XrealScreen.Cli" }
 
 Write-Host "Recording $total s to $base.xrcap"
-$voice.Speak("Recording $Mode moves for about $([Math]::Round($total / 60)) minutes. Make sure the cable has slack. Stand in the middle and look ahead.")
-$proc = Start-Process -FilePath $xrs -ArgumentList @('imu', 'record', '--seconds', $total, '--out', "$base.xrcap", '--note', "M10 G0 $Mode") `
+$proc = Start-Process -FilePath $xrs -ArgumentList @('imu', 'record', '--seconds', $total, '--out', "$base.xrcap", '--note', "M10-G0-$Mode") `
     -NoNewWindow -PassThru -RedirectStandardOutput "$base.xrs.log" -RedirectStandardError "$base.xrs.err"
-Start-Sleep -Seconds 5
+$voice.Speak("Recording $Mode moves for about $([Math]::Round($total / 60)) minutes. Make sure the cable has slack. Stand in the middle and look ahead.")
 if ($proc.HasExited) { throw "xrs stopped: $(Get-Content "$base.xrs.err" -Raw) $(Get-Content "$base.xrs.log" -Raw)" }
 
 $rows = New-Object System.Collections.Generic.List[string]
