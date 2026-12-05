@@ -14,6 +14,13 @@ public sealed record XrealOneImuOptions
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
+    /// The stream fails with an <see cref="IOException"/> when no bytes arrive for this long (the glasses
+    /// send about 1000 reports a second). Without it a silent link froze tracking with no error
+    /// ([verified-hw] XREAL 1S, 2026-12-05).
+    /// </summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
     /// Sensor frame is X right, Y down, Z forward for both gyro and accel; the tracker body
     /// frame is X forward, Y left, Z up. [verified-hw] XREAL 1S fw 15.01.03.522, 2026-09-26.
     /// </summary>
@@ -64,19 +71,16 @@ public sealed class XrealOneImuSource : IImuSource
         try
         {
             using var client = new TcpClient { NoDelay = true };
-            using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connectCts.CancelAfter(_options.ConnectTimeout);
-                await client.ConnectAsync(_options.Endpoints.Host, _options.Endpoints.StreamPort, connectCts.Token).ConfigureAwait(false);
-            }
+            await GlassesTcp.ConnectAsync(client, _options.Endpoints.Host, _options.Endpoints.StreamPort, _options.ConnectTimeout, "IMU stream", cancellationToken).ConfigureAwait(false);
 
             await using var stream = client.GetStream();
+            using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
             try
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    int read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    int read = await GlassesTcp.ReadOrStallAsync(stream, buffer, stallCts, _options.StallTimeout, "IMU stream", cancellationToken).ConfigureAwait(false);
                     if (read == 0)
                     {
                         break;
@@ -103,6 +107,10 @@ public sealed class XrealOneImuSource : IImuSource
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+        }
+        catch (GlassesLinkException ex)
+        {
+            error = ex;
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {
