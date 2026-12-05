@@ -15,7 +15,9 @@ public enum BodyMove
 }
 
 /// <summary>One detected move; displacement in metres in the head's heading frame (forward, left, up).</summary>
-public readonly record struct BodyMoveEvent(long TimestampNs, BodyMove Move, float Forward, float Left, float Up, float MaxTiltDps);
+/// <param name="Seconds">How long the move was watched before the decision (latency of the event).</param>
+/// <param name="Accepted">False for a move rejected as a nod or look (see <see cref="BodyMoveDetector.LastRejected"/>).</param>
+public readonly record struct BodyMoveEvent(long TimestampNs, BodyMove Move, float Forward, float Left, float Up, float MaxTiltDps, float MaxTurnDps = 0, float Seconds = 0, bool Accepted = true);
 
 /// <summary>Thresholds of <see cref="BodyMoveDetector"/>; defaults tuned on the G0 recordings (docs/findings/body-moves-imu.md).</summary>
 public sealed record BodyMoveSettings
@@ -57,6 +59,12 @@ public sealed record BodyMoveSettings
     public float MaxTurnDps { get; init; } = 45f;
 
     public float CooldownSeconds { get; init; } = 0.3f;
+
+    /// <summary>
+    /// Longest capture of a step (s) when the head moved mostly sideways or forward; crouch / stand up are slower
+    /// and use <see cref="MaxSeconds"/>. A shorter window decides sooner (G3: 1.0 s keeps the step score).
+    /// </summary>
+    public float StepMaxSeconds { get; init; } = 1.0f;
 
     /// <summary>
     /// No moves this long after the start or a gap (the tracker and gravity estimate settle), and after it not
@@ -111,6 +119,9 @@ public sealed class BodyMoveDetector
     private float _bounceBand;
     private float _bounceMs;
     private float _walkTimer;
+    private Vector3 _velocity;
+    private float _peakHorizontal;
+    private float _peakVertical;
     private float _warmup;
     private bool _armed;
 
@@ -123,6 +134,9 @@ public sealed class BodyMoveDetector
 
     /// <summary>True while the user runs (or walks briskly) in place; slow walking in place is too weak to see.</summary>
     public bool WalkingInPlace { get; private set; }
+
+    /// <summary>The last move dropped as a nod or look (for logs and tuning); its <see cref="BodyMoveEvent.Move"/> is a guess.</summary>
+    public BodyMoveEvent? LastRejected { get; private set; }
 
     /// <summary>Moves dropped for a fast pitch/roll or turn (nods, looks).</summary>
     public int Rejected { get; private set; }
@@ -213,7 +227,12 @@ public sealed class BodyMoveDetector
         _move.Add(current);
         _captureSeconds += dt;
         _restSeconds = local.Length() < s.RestAccel ? _restSeconds + dt : 0f;
-        if ((_captureSeconds >= s.MinSeconds && _restSeconds >= s.RestSeconds) || _captureSeconds >= s.MaxSeconds || _move.Count >= Capacity)
+        _velocity += local * dt;
+        float horizontal = MathF.Sqrt((_velocity.X * _velocity.X) + (_velocity.Y * _velocity.Y));
+        _peakHorizontal = MathF.Max(_peakHorizontal, horizontal);
+        _peakVertical = MathF.Max(_peakVertical, MathF.Abs(_velocity.Z));
+        float limit = _peakVertical > _peakHorizontal ? s.MaxSeconds : s.StepMaxSeconds;
+        if ((_captureSeconds >= s.MinSeconds && _restSeconds >= s.RestSeconds) || _captureSeconds >= limit || _move.Count >= Capacity)
         {
             _capturing = false;
             _cooldown = s.CooldownSeconds;
@@ -256,6 +275,13 @@ public sealed class BodyMoveDetector
 
         _capturing = true;
         _captureSeconds = 0f;
+        _velocity = Vector3.Zero;
+        foreach (var m in _move)
+        {
+            _velocity += m.Accel * m.Dt;
+        }
+
+        _peakHorizontal = _peakVertical = 0f;
         _restSeconds = 0f;
     }
 
@@ -288,6 +314,7 @@ public sealed class BodyMoveDetector
         if (maxTilt > s.MaxTiltDps || maxTurn > s.MaxTurnDps)
         {
             Rejected++;
+            LastRejected = new BodyMoveEvent(timestampNs, Guess(displacement), displacement.X, displacement.Y, displacement.Z, maxTilt, maxTurn, total, Accepted: false);
             return null;
         }
 
@@ -312,8 +339,13 @@ public sealed class BodyMoveDetector
             return null;
         }
 
-        return new BodyMoveEvent(timestampNs, move, displacement.X, displacement.Y, displacement.Z, maxTilt);
+        return new BodyMoveEvent(timestampNs, move, displacement.X, displacement.Y, displacement.Z, maxTilt, maxTurn, total);
     }
+
+    private static BodyMove Guess(Vector3 d) =>
+        MathF.Abs(d.Z) > MathF.Max(MathF.Abs(d.X), MathF.Abs(d.Y)) ? (d.Z < 0 ? BodyMove.Crouch : BodyMove.StandUp)
+        : MathF.Abs(d.X) >= MathF.Abs(d.Y) ? (d.X > 0 ? BodyMove.StepForward : BodyMove.StepBack)
+        : (d.Y > 0 ? BodyMove.StepLeft : BodyMove.StepRight);
 
     private void UpdateBounce(float vertical, float dt)
     {

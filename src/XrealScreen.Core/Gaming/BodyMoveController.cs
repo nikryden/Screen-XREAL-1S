@@ -20,15 +20,32 @@ public enum BodyStrafe
 /// <summary>
 /// The user's rules for moving with the body (M10, user 2026-12-05) on top of a <see cref="GameInput"/>:
 /// a step forward runs, a second one sprints, a step back stops (from standing: walks back, the next step
-/// stops); a side step strafes until the step back to the middle; crouch / stand up toggle sneak; running
-/// in place keeps running. Skyrim runs by default, so "run" is the forward key and "sprint" adds the sprint key.
+/// stops); a side step moves one step aside and the step back to the middle does nothing (G3 test); crouch /
+/// stand up toggle sneak; running in place keeps running. Skyrim runs by default, so "run" is the forward key and
+/// "sprint" adds the sprint key. Call <see cref="Update"/> often (it ends side steps).
 /// </summary>
 public sealed class BodyMoveController
 {
     private readonly GameInput _input;
     private bool _gaitFromRunning;
+    private long _strafeUntil;
+    private long _lastForward = long.MinValue / 2;
+    private long _lastSide = long.MinValue / 2;
+    private int _sideOffset; // body steps left of the middle (right is negative)
 
     public BodyMoveController(GameInput input) => _input = input ?? throw new ArgumentNullException(nameof(input));
+
+    /// <summary>How long a side step holds the strafe key (ms): about one step in Skyrim.</summary>
+    public int SideStepMilliseconds { get; init; } = 400;
+
+    /// <summary>
+    /// A second forward step sooner than this (ms) is the same step (the trailing foot), not a sprint. G3: one step
+    /// forward sometimes sprinted.
+    /// </summary>
+    public int RepeatForwardMilliseconds { get; init; } = 1500;
+
+    /// <summary>After this long (ms) without a side step the body counts as back in the middle.</summary>
+    public int SideReturnMilliseconds { get; init; } = 6000;
 
     public BodyGait Gait { get; private set; }
 
@@ -65,7 +82,10 @@ public sealed class BodyMoveController
         var (gait, strafe, sneaking) = (Gait, Strafe, Sneaking);
         switch (move)
         {
+            case BodyMove.StepForward when Gait == BodyGait.Run && nowMs - _lastForward < RepeatForwardMilliseconds:
+                break;
             case BodyMove.StepForward:
+                _lastForward = nowMs;
                 Gait = Gait switch { BodyGait.Stand => BodyGait.Run, BodyGait.Back => BodyGait.Stand, _ => BodyGait.Sprint };
                 _gaitFromRunning = false;
                 break;
@@ -74,10 +94,10 @@ public sealed class BodyMoveController
                 _gaitFromRunning = false;
                 break;
             case BodyMove.StepLeft:
-                Strafe = Strafe == BodyStrafe.Right ? BodyStrafe.None : BodyStrafe.Left;
+                SideStep(+1, nowMs);
                 break;
             case BodyMove.StepRight:
-                Strafe = Strafe == BodyStrafe.Left ? BodyStrafe.None : BodyStrafe.Right;
+                SideStep(-1, nowMs);
                 break;
             case BodyMove.Crouch when !Sneaking:
                 Sneaking = true;
@@ -91,6 +111,19 @@ public sealed class BodyMoveController
 
         Push(nowMs);
         return gait != Gait || strafe != Strafe || sneaking != Sneaking;
+    }
+
+    /// <summary>Ends a side step once its time is up; returns true when the state changed.</summary>
+    public bool Update(long nowMs)
+    {
+        if (Strafe == BodyStrafe.None || nowMs < _strafeUntil)
+        {
+            return false;
+        }
+
+        Strafe = BodyStrafe.None;
+        Push(nowMs);
+        return true;
     }
 
     /// <summary>Running in place starts running; stopping it stops only a run it started. Returns true on a change.</summary>
@@ -121,7 +154,27 @@ public sealed class BodyMoveController
         Gait = BodyGait.Stand;
         Strafe = BodyStrafe.None;
         _gaitFromRunning = false;
+        _sideOffset = 0;
         _input.ReleaseAll();
+    }
+
+    private void SideStep(int direction, long nowMs)
+    {
+        if (nowMs - _lastSide > SideReturnMilliseconds)
+        {
+            _sideOffset = 0;
+        }
+
+        _lastSide = nowMs;
+        bool returning = _sideOffset * direction < 0;
+        _sideOffset = Math.Clamp(_sideOffset + direction, -2, 2);
+        if (returning)
+        {
+            return; // back to the middle: the character stays where the last step put it
+        }
+
+        Strafe = direction > 0 ? BodyStrafe.Left : BodyStrafe.Right;
+        _strafeUntil = nowMs + SideStepMilliseconds;
     }
 
     private void Push(long nowMs)

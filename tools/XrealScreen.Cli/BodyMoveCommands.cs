@@ -25,6 +25,11 @@ internal static class BodyMoveCommands
         var start = new Option<float>("--start") { Description = "Start acceleration, m/s².", DefaultValueFactory = _ => new BodyMoveSettings().StartAccel };
         var minStep = new Option<float>("--min-step") { Description = "Metres.", DefaultValueFactory = _ => new BodyMoveSettings().MinStep };
         var maxTilt = new Option<float>("--max-tilt") { Description = "°/s.", DefaultValueFactory = _ => new BodyMoveSettings().MaxTiltDps };
+        var minSec = new Option<float>("--min-seconds") { DefaultValueFactory = _ => new BodyMoveSettings().MinSeconds };
+        var stepSec = new Option<float>("--step-seconds") { Description = "Longest capture of a step.", DefaultValueFactory = _ => new BodyMoveSettings().StepMaxSeconds };
+        var maxSec = new Option<float>("--max-seconds") { DefaultValueFactory = _ => new BodyMoveSettings().MaxSeconds };
+        var restAccel = new Option<float>("--rest-accel") { DefaultValueFactory = _ => new BodyMoveSettings().RestAccel };
+        var restSec = new Option<float>("--rest-seconds") { DefaultValueFactory = _ => new BodyMoveSettings().RestSeconds };
         var maxTurn = new Option<float>("--max-turn") { Description = "°/s.", DefaultValueFactory = _ => new BodyMoveSettings().MaxTurnDps };
         var verbose = new Option<bool>("--events") { Description = "Print every event." };
         var cut = new Option<string?>("--cut") { Description = "Also write the samples from --from for --seconds to this .xrimu (test fixture)." };
@@ -32,7 +37,7 @@ internal static class BodyMoveCommands
         var seconds = new Option<double>("--seconds") { DefaultValueFactory = _ => 20 };
         var command = new Command("moves", "Replay a recording through the body-move detector (steps, crouch, walk in place) and score it against its labels.")
         {
-            input, sign, start, minStep, maxTilt, maxTurn, verbose, cut, from, seconds,
+            input, sign, start, minStep, maxTilt, maxTurn, minSec, maxSec, stepSec, restAccel, restSec, verbose, cut, from, seconds,
         };
         command.SetAction(async (parse, ct) =>
         {
@@ -43,6 +48,11 @@ internal static class BodyMoveCommands
                 MinStep = parse.GetValue(minStep),
                 MaxTiltDps = parse.GetValue(maxTilt),
                 MaxTurnDps = parse.GetValue(maxTurn),
+                MinSeconds = parse.GetValue(minSec),
+                MaxSeconds = parse.GetValue(maxSec),
+                StepMaxSeconds = parse.GetValue(stepSec),
+                RestAccel = parse.GetValue(restAccel),
+                RestSeconds = parse.GetValue(restSec),
             };
             string path = parse.GetValue(input)!;
             var result = await ReplayAsync(path, settings, ct).ConfigureAwait(false);
@@ -68,7 +78,7 @@ internal static class BodyMoveCommands
                 }
             }
 
-            Console.WriteLine($"{result.Samples} samples, {result.Events.Count} moves, {result.Rejected} rejected as nods/looks");
+            Console.WriteLine($"{result.Samples} samples, {result.Events.Count} moves, {result.Rejected} rejected as nods/looks; decision after {(result.Events.Count > 0 ? result.Events.Average(e => e.Event.Seconds) : 0):0.00} s on average (max {(result.Events.Count > 0 ? result.Events.Max(e => e.Event.Seconds) : 0):0.00})");
             if (File.Exists(labelsPath))
             {
                 Score(result, ReadLabels(labelsPath));

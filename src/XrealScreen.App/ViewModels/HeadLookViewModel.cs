@@ -14,6 +14,10 @@ namespace XrealScreen.App.ViewModels;
 /// </summary>
 public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
 {
+    /// <summary>Body moves of the last game tests, for tuning (M10 G3).</summary>
+    public static readonly string BodyLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XrealScreen", "body-moves.log");
+
     private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _statusTimer;
     private readonly DispatcherQueueTimer _saveTimer;
@@ -185,7 +189,8 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
             }
         }
 
-        var engine = new HeadLookEngine(new XrealGlasses()) { Settings = CurrentSettings(), BodyMoves = BodyMoves };
+        Directory.CreateDirectory(Path.GetDirectoryName(BodyLogPath)!);
+        var engine = new HeadLookEngine(new XrealGlasses()) { Settings = CurrentSettings(), BodyMoves = BodyMoves, BodyLogPath = BodyLogPath };
         engine.Message += message => _dispatcher.TryEnqueue(() => LastMessage = message);
         engine.EnabledChanged += on => _dispatcher.TryEnqueue(() => IsOn = on);
         _engine = engine;

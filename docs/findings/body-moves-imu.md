@@ -33,6 +33,20 @@ Rules that made it work: forward / back steps sway sideways up to 0.26 m (weight
 
 **Seated:** the head IMU cannot tell a lean from looking (leans are head rotation). Head roll (tilt) reaches 17–23° in seated side leans, but free look reached 29° too, so roll strafing needs a hold rule [hypothesis]. Seated movement goes to the user's choice in G3 (hand gesture, roll-and-hold, or keyboard).
 
+## G3 decision time [verified-hw replay, 2026-12-05]
+A step is decided at rest or at the window's end; the head rarely rests within 1.4 s, so the average decision came 1.58 s after the capture start (0.25 s before the trigger). Sweeps on the standing recording (`xrs imu moves`):
+
+| Change | Steps F/B/L/R | Crouch / stand up | Avg decision |
+|---|---|---|---|
+| G2 default (1.4 s window) | 16/20/18/17 | 10/10 | 1.58 s |
+| **1.0 s window for steps, 1.4 s when the vertical speed dominates (default now)** | 18/19/17/16 | 10/10 | 1.30 s |
+| 0.9 s window | 16/19/15/11 | 10/10 | 1.22 s |
+| Decide at the speed peak (no detrend) | 13/19/16/16 at best | 10/10 + 2 wrong | 0.93–1.10 s |
+| Decide when speed < 35 % of peak | side steps 0–12/20 | — | 1.4 s |
+| Rest at 0.6–0.8 m/s² instead of 0.35 | 11–17/20 back | 1–4/5 stand up | 1.34–1.44 s |
+
+The detrended distance needs the whole step, including the stop. Below about 1.0 s, side steps collapse [verified-hw replay]. The 1.0 s window adds 3 side steps during slow walking in place (was 0); with one-step side steps (G3) those cost one short strafe.
+
 ## G2b: colour camera next to the IMU [verified-hw, 2026-12-05]
 Recording `Record-ImuMoves.ps1 -Mode camera` (6× each seated lean, 40 s seated free look, 5× each step direction, 40 s standing free look; colour camera 1280×720 HEVC, 30.3 fps, 17 Mbit/s, 10,448 pictures, no gaps; 175 extra small messages = parameter sets, no picture). Method (scratchpad script, OpenCV 5): corners tracked frame to frame at 640×360, similarity fit with RANSAC (median 111 inliers), image shift minus the shift predicted from the gyro (fitted on free look; camera about 60 ms behind the IMU), zoom minus a rotation-only model; sums over 1.6 s windows.
 

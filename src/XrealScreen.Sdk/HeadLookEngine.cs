@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using XrealScreen.Core.Gaming;
 
 namespace XrealScreen.Sdk;
@@ -118,6 +119,12 @@ public sealed class HeadLookEngine
     /// <summary>Where body-move keys go; default <see cref="GameInputInjector.Instance"/>.</summary>
     public IGameInputSink? GameOutput { get; init; }
 
+    /// <summary>
+    /// When set, every detected body move (also the ones rejected as a nod or a look) is appended to this text
+    /// file with its numbers and the new state, for tuning after a game test.
+    /// </summary>
+    public string? BodyLogPath { get; init; }
+
     /// <summary>What the body is doing, e.g. "run, strafe left"; "off" when body moves are off.</summary>
     public string BodyState => _bodyState;
 
@@ -179,8 +186,19 @@ public sealed class HeadLookEngine
                         ReportBody(body);
                     }
 
-                    bool changed = _bodyDetector.Update(pose.Sample, pose.Tracker) is { } move && body.Apply(move.Move, ms);
+                    int rejected = _bodyDetector.Rejected;
+                    var move = _bodyDetector.Update(pose.Sample, pose.Tracker);
+                    bool changed = move is { } m && body.Apply(m.Move, ms);
                     changed |= body.SetRunningInPlace(_bodyDetector.WalkingInPlace, ms);
+                    changed |= body.Update(ms);
+                    if (move is { } logged)
+                    {
+                        LogBody(logged, body);
+                    }
+                    else if (_bodyDetector.Rejected != rejected && _bodyDetector.LastRejected is { } dropped)
+                    {
+                        LogBody(dropped, body);
+                    }
                     if (changed)
                     {
                         ReportBody(body);
@@ -229,6 +247,29 @@ public sealed class HeadLookEngine
         {
             bodyActive = false;
             _bodyState = "off";
+        }
+    }
+
+    private void LogBody(BodyMoveEvent e, BodyMoveController body)
+    {
+        if (BodyLogPath is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            string line = string.Create(
+                CultureInfo.InvariantCulture,
+                $"{DateTime.Now:HH:mm:ss.fff} {(e.Accepted ? "move" : "rejected"),-8} {e.Move,-11} fwd {e.Forward:+0.00;-0.00} left {e.Left:+0.00;-0.00} up {e.Up:+0.00;-0.00} tilt {e.MaxTiltDps:0} turn {e.MaxTurnDps:0} after {e.Seconds:0.00}s -> {body.Describe()}{Environment.NewLine}");
+            File.AppendAllText(path, line);
+        }
+        catch (IOException)
+        {
+            // a log for tuning only: never stop head look for it
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

@@ -31,7 +31,7 @@
                         IsOn="{x:Bind HeadLook.BodyMoves, Mode=TwoWay}" />
                     <TextBlock Text="{x:Bind HeadLook.BodyState, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="Step forward = run, again = sprint, step back = stop (from standing: walk back). Step to a side = strafe until you step back to the middle. Crouch = sneak, stand up = stop sneaking. Running in place = run. Keep your head still while you step; keys only reach Skyrim while it has focus." />
+                               Text="Step forward = run, again = sprint, step back = stop (from standing: walk back). Step to a side = one step aside (stepping back to the middle does nothing). Crouch = sneak, stand up = stop sneaking. Running in place = run. Keep your head still while you step; keys only reach Skyrim while it has focus." />
                     <ToggleSwitch
                         Header="Make the glasses the primary monitor while head look runs (games open there)"
                         IsEnabled="{x:Bind HeadLook.IsStopped, Mode=OneWay}"

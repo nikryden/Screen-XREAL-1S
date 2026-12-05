@@ -35,9 +35,9 @@ public class BodyMoveControllerTests
         var (body, keys) = Create();
         body.Apply(BodyMove.StepForward, 0);
         Assert.Equal(["W"], keys.Down);
-        body.Apply(BodyMove.StepForward, 1);
+        body.Apply(BodyMove.StepForward, 2000);
         Assert.Equal(["LeftAlt", "W"], keys.Down.Order(StringComparer.Ordinal));
-        body.Apply(BodyMove.StepBack, 2);
+        body.Apply(BodyMove.StepBack, 3000);
         Assert.Empty(keys.Down);
         Assert.Equal("standing", body.Describe());
     }
@@ -56,15 +56,39 @@ public class BodyMoveControllerTests
     }
 
     [Fact]
-    public void SideStepStrafesUntilBackToTheMiddle()
+    public void SecondForwardSoonAfterIsTheSameStep()
     {
         var (body, keys) = Create();
         body.Apply(BodyMove.StepForward, 0);
-        body.Apply(BodyMove.StepLeft, 1);
+        Assert.False(body.Apply(BodyMove.StepForward, 800));
+        Assert.Equal(["W"], keys.Down);
+    }
+
+    [Fact]
+    public void SideStepMovesOneStepAndTheReturnDoesNothing()
+    {
+        var (body, keys) = Create();
+        body.Apply(BodyMove.StepForward, 0);
+        body.Apply(BodyMove.StepLeft, 1000);
         Assert.Equal(["A", "W"], keys.Down.Order(StringComparer.Ordinal));
         Assert.Equal("run, strafe left", body.Describe());
-        body.Apply(BodyMove.StepRight, 2);
+        Assert.False(body.Update(1300));
+        Assert.True(body.Update(1400));
         Assert.Equal(["W"], keys.Down);
+        Assert.False(body.Apply(BodyMove.StepRight, 3000)); // back to the middle
+        Assert.Equal(["W"], keys.Down);
+        body.Apply(BodyMove.StepRight, 5000);
+        Assert.Equal(["D", "W"], keys.Down.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void SideOffsetIsForgottenAfterAPause()
+    {
+        var (body, keys) = Create();
+        body.Apply(BodyMove.StepLeft, 0);
+        body.Update(1000);
+        body.Apply(BodyMove.StepRight, 10_000);
+        Assert.Equal(["D"], keys.Down);
     }
 
     [Fact]
