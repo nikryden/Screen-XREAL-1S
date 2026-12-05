@@ -18,11 +18,27 @@ public static class HandJoint
 /// <summary>One tracked hand in one camera frame.</summary>
 /// <param name="Landmarks">21 joints in image pixels (filtered when the tracker smooths).</param>
 /// <param name="Presence">Landmark model confidence that a hand is in the region, 0..1.</param>
-/// <param name="Handedness">Model score for "right hand", 0..1 (as seen by the camera).</param>
+/// <param name="Handedness">Model score for "right hand", 0..1 (as seen by the camera), averaged over the frames this hand has been tracked.</param>
 /// <param name="Region">The image region the landmarks were found in.</param>
 /// <param name="FromDetection">True when the palm detector had to find the hand in this frame (not tracked from the last one).</param>
 public sealed record HandResult(HandPoint[] Landmarks, float Presence, float Handedness, RotatedRect Region, bool FromDetection, ulong TimestampNs)
 {
+    /// <summary>Same number while the tracker follows the same hand; a new number when it finds a hand again (0 = unknown).</summary>
+    public int TrackId { get; init; }
+
+    /// <summary>
+    /// The model is unsure (presence below <see cref="HandTrackerOptions.MinPresence"/>, e.g. a hand turned on its side),
+    /// but the tracker keeps the hand for a moment. Joints may be off: do not click on them.
+    /// </summary>
+    public bool Weak { get; init; }
+
+    /// <summary>
+    /// Left or right hand from <see cref="Handedness"/>. MediaPipe's model expects a mirrored selfie picture; the Eye looks
+    /// forward at the back of the hand, which has the same shape as a mirrored palm, so the label is used as it is
+    /// ([verified-hw] 2026-12-02, XREAL 1S + Eye: L and R labels on the right hands).
+    /// </summary>
+    public HandSide Side => Handedness >= 0.5f ? HandSide.Right : HandSide.Left;
+
     /// <summary>Wrist → middle-finger base distance in pixels: the hand's size in the image.</summary>
     public float Scale => Distance(Landmarks[HandJoint.Wrist], Landmarks[HandJoint.MiddleBase]);
 

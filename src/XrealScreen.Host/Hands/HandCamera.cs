@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using XrealScreen.Device.XrealOne;
 using XrealScreen.Vision.Video;
 
@@ -27,6 +28,74 @@ public static class HandCamera
         kind == HandCameraKind.Colour
             ? ReadColourAsync(endpoints, cancellationToken)
             : new XrealEyeCameraSource(new XrealEyeCameraOptions { Endpoints = endpoints }).ReadAsync(cancellationToken);
+
+    /// <summary>
+    /// Reads <paramref name="source"/> on its own task (so every frame is still decoded) and yields only the newest frame:
+    /// frames that arrive while the reader is busy replace the waiting one and are disposed. Without this, frames queued
+    /// up whenever tracking took longer than a frame and the hand lagged 1–2 s behind (user, 2026-12-02).
+    /// </summary>
+    /// <param name="skipped">Counts the frames that were never yielded (read it with <see cref="Interlocked.Read(ref long)"/>).</param>
+    public static async IAsyncEnumerable<EyeFrame> LatestAsync(IAsyncEnumerable<EyeFrame> source, StrongBox<long> skipped, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(skipped);
+        var latest = Channel.CreateBounded<EyeFrame>(
+            new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true },
+            dropped =>
+            {
+                dropped.Dispose();
+                Interlocked.Increment(ref skipped.Value);
+            });
+        using var pumpCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pump = PumpAsync(source, latest.Writer, pumpCts.Token);
+        try
+        {
+            await foreach (var frame in latest.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                yield return frame;
+            }
+
+            await pump.ConfigureAwait(false); // the source failed: rethrow its error
+        }
+        finally
+        {
+            await pumpCts.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await pump.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or NotSupportedException)
+            {
+                // already reported above, or cancelled on purpose
+            }
+
+            while (latest.Reader.TryRead(out var left))
+            {
+                left.Dispose();
+            }
+        }
+    }
+
+    private static async Task PumpAsync(IAsyncEnumerable<EyeFrame> source, ChannelWriter<EyeFrame> writer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var frame in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                if (!writer.TryWrite(frame))
+                {
+                    frame.Dispose(); // reader gone
+                }
+            }
+
+            writer.TryComplete();
+        }
+        catch (Exception ex)
+        {
+            writer.TryComplete(ex); // the reader sees the same error
+            throw;
+        }
+    }
 
     private static async IAsyncEnumerable<EyeFrame> ReadColourAsync(OneEndpoints endpoints, [EnumeratorCancellation] CancellationToken cancellationToken)
     {

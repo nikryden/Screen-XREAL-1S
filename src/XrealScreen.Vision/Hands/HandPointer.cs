@@ -132,6 +132,7 @@ public sealed class HandPointer
     private (double U, double V) _out;
     private double _handSpeed;
     private (double U, double V, double T)? _prevRaw;
+    private bool _resumeHere;
 
     public HandPointer(HandCalibration calibration, HandPointerOptions? options = null)
     {
@@ -169,8 +170,18 @@ public sealed class HandPointer
         return hand.Scale > 0 ? d / hand.Scale : float.NaN;
     }
 
-    public PointerFrame Update(HandResult? hand, double timeSeconds)
+    /// <param name="hold">
+    /// The hand is there but the tracker is unsure of it (<see cref="HandResult.Weak"/>): treated like no hand (no move,
+    /// no click), but when the hand is sure again the pointer goes on from where it stopped instead of jumping to the
+    /// hand (user 2026-12-03: a little choppy with two hands in view).
+    /// </param>
+    public PointerFrame Update(HandResult? hand, double timeSeconds, bool hold = false)
     {
+        if (hold)
+        {
+            hand = null;
+        }
+
         // hand speed first: the pinch filter below needs this frame's speed
         (double U, double V) raw = default;
         if (hand is not null)
@@ -189,6 +200,7 @@ public sealed class HandPointer
 
         if (hand is null)
         {
+            _resumeHere = hold;
             _u.Reset();
             _v.Reset();
             _history.Clear();
@@ -280,6 +292,15 @@ public sealed class HandPointer
     /// <summary>Hand position → pointer position with the precision zone (slow = fine control, fast = 1:1 and catch up).</summary>
     private (double U, double V) ApplyGain(double u, double v, double t)
     {
+        if (_resumeHere && _options.PrecisionGain < 1)
+        {
+            // back from an unsure moment: go on from where the pointer stopped
+            _resumeHere = false;
+            _prevHand = (u, v, t);
+            _out = _last;
+            return _out;
+        }
+
         if (_prevHand is not { } prev || t <= prev.T || _options.PrecisionGain >= 1)
         {
             _prevHand = (u, v, t);
@@ -388,6 +409,7 @@ public sealed class HandPointer
         _v.Reset();
         _history.Clear();
         _prevHand = null;
+        _resumeHere = false;
         _frozenUntil = 0;
         _dwellStart = double.NaN;
         _dwellArmed = true;

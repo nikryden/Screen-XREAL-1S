@@ -27,7 +27,15 @@ public enum HandControlState
 }
 
 /// <summary>One processed camera frame, for status displays, previews and calibration.</summary>
-public sealed record HandControlFrame(HandControlState State, HandResult? Hand, PointerFrame Output, Point? ScreenPoint, double ProcessMs, EyeFrame? Camera);
+/// <param name="Hand">The hand that moves the pointer (the first of <see cref="Hands"/>).</param>
+public sealed record HandControlFrame(HandControlState State, HandResult? Hand, PointerFrame Output, Point? ScreenPoint, double ProcessMs, EyeFrame? Camera)
+{
+    /// <summary>Every tracked hand, pointer hand first (more than one only when <see cref="HandControlEngine.MaxHands"/> is 2).</summary>
+    public IReadOnlyList<HandResult> Hands { get; init; } = Hand is null ? [] : [Hand];
+
+    /// <summary>Where the tracker's time went in this frame (blur, palm search, landmarks).</summary>
+    public HandTiming Timing { get; init; }
+}
 
 public sealed record HandControlOptions
 {
@@ -61,6 +69,7 @@ public sealed record HandControlOptions
 public sealed class HandControlEngine(HandControlOptions options, IPointerOutput? output = null)
 {
     private readonly IPointerOutput _output = output ?? SendInputPointer.Instance;
+    private readonly System.Runtime.CompilerServices.StrongBox<long> _skipped = new();
     private Point? _lastSent;
     private bool _buttonDown;
 
@@ -75,11 +84,26 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
     /// <summary>How clicks are made; can change while running (calibration uses dwell only).</summary>
     public ClickMode Click { get; set; } = options.PointerOptions.Click;
 
+    /// <summary>True when the hand models run on the graphics card (known once <see cref="RunAsync"/> has started).</summary>
+    public bool OnGpu { get; private set; }
+
+    /// <summary>Why the graphics card is not used (null when it is, or before the start).</summary>
+    public string? GpuError { get; private set; }
+
+    /// <summary>Camera frames skipped since the start because tracking was still busy with an earlier one.</summary>
+    public long SkippedFrames => Interlocked.Read(ref _skipped.Value);
+
+    /// <summary>Hands to track, 1 or 2; the first one moves the pointer. Can change while running (hand outlines need 2).</summary>
+    public int MaxHands { get; set; } = 1;
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         using var tracker = new HandTracker(new HandTrackerOptions { ModelDirectory = options.ModelDirectory });
+        OnGpu = tracker.OnGpu;
+        GpuError = tracker.GpuError;
         HandPointer? pointer = null;
+        int pointerTrack = 0;
         FrameProcessed?.Invoke(new HandControlFrame(HandControlState.Starting, null, default, null, 0, null));
         try
         {
@@ -87,12 +111,15 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
             {
                 try
                 {
-                    await foreach (var frame in HandCamera.ReadAsync(options.Camera, options.Endpoints, cancellationToken).ConfigureAwait(false))
+                    // newest frame only: a slow frame must not make the hand lag behind for seconds
+                    await foreach (var frame in HandCamera.LatestAsync(HandCamera.ReadAsync(options.Camera, options.Endpoints, cancellationToken), _skipped, cancellationToken).ConfigureAwait(false))
                     {
                         using (frame)
                         {
                             long t0 = Stopwatch.GetTimestamp();
-                            var hand = tracker.Process(frame.Pixels, frame.Width, frame.Height, frame.Stride, frame.TimestampNs);
+                            tracker.MaxHands = MaxHands;
+                            var hands = tracker.ProcessHands(frame.Pixels, frame.Width, frame.Height, frame.Stride, frame.TimestampNs);
+                            var hand = hands.Count > 0 ? hands[0] : null;
                             pointer ??= new HandPointer(Calibration ?? HandCalibration.Default(frame.Width, frame.Height), options.PointerOptions);
                             if (Calibration is { } c && !ReferenceEquals(pointer.Calibration, c))
                             {
@@ -101,9 +128,16 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
 
                             pointer.Click = Click;
 
-                            var p = pointer.Update(hand, frame.TimestampNs / 1e9);
+                            // the other hand took over as the first one: one frame without a hand, so the pointer
+                            // restarts its filters (and lets go of a held button) instead of jumping across the screen
+                            bool switched = hand is not null && pointerTrack != 0 && hand.TrackId != pointerTrack;
+                            pointerTrack = hand?.TrackId ?? 0;
+                            // a weak hand (turned on its side) is still tracked and drawn, but must not move or click
+                            var p = switched
+                                ? pointer.Update(null, frame.TimestampNs / 1e9)
+                                : pointer.Update(hand, frame.TimestampNs / 1e9, hold: hand is { Weak: true });
                             var (state, screen) = Send(p);
-                            FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame));
+                            FrameProcessed?.Invoke(new HandControlFrame(state, hand, p, screen, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, frame) { Hands = hands, Timing = tracker.LastTiming });
                         }
                     }
                 }
@@ -116,6 +150,7 @@ public sealed class HandControlEngine(HandControlOptions options, IPointerOutput
                 ReleaseButton();
                 tracker.Reset();
                 pointer?.Reset();
+                pointerTrack = 0;
                 FrameProcessed?.Invoke(new HandControlFrame(HandControlState.Reconnecting, null, default, null, 0, null));
                 await Task.Delay(options.RetryDelay, cancellationToken).ConfigureAwait(false);
             }

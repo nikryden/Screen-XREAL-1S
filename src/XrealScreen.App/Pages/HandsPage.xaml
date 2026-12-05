@@ -42,6 +42,19 @@
 
             <Border Style="{StaticResource CardStyle}">
                 <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Show my hands" />
+                    <ToggleSwitch
+                        Header="Draw both hands as outlines in the glasses"
+                        IsOn="{x:Bind Hands.ShowHands, Mode=TwoWay}"
+                        OffContent="Off"
+                        OnContent="On - left and right hand, with their gesture" />
+                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="The hand that moves the pointer is drawn at the pointer; the other hand beside it, as far away as it really is. Labels show L or R and the gesture: Open, Point, Pinch or Fist. A pinch or a held click turns the hand blue. Needs a well-lit room; tracking two hands costs more CPU." />
+                    <Button Command="{x:Bind Hands.ShowHandsOnlyCommand}" Content="Show hands only (pointer stays still)" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
                     <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="How to click" />
                     <RadioButtons ItemsSource="{x:Bind Hands.ClickModeNames}" SelectedIndex="{x:Bind Hands.ClickModeIndex, Mode=TwoWay}" />
                     <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Pinch and hold = drag. Thumb to middle finger, moved up or down = scroll. Calibration always uses hold still: point the knuckle with the white ring at each green dot and hold until the ring fills." />

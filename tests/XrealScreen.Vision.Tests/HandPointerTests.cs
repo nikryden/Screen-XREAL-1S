@@ -320,6 +320,31 @@ public class HandPointerTests
     }
 
     [Fact]
+    public void UnsureHand_HoldsThePointer_ThenGoesOnFromThere_WithoutJumpingToTheHand()
+    {
+        var pointer = new HandPointer(Identity(), PinchOnly);
+        double t = 0;
+        PointerFrame f = default;
+        for (int i = 0; i < 30; i++, t += Frame)
+        {
+            f = pointer.Update(Hand(0.5f + 0.002f * i, 0.5f, 1.0f), t); // slow drift: the pointer lags the hand
+        }
+
+        double before = f.U;
+        Assert.True(0.558 - before > 0.02); // the lag that a restart would jump over
+        for (int i = 0; i < 5; i++, t += Frame)
+        {
+            f = pointer.Update(Hand(0.558f, 0.5f, 0.1f), t, hold: true); // unsure: no move, no click
+            Assert.False(f.HasPointer);
+            Assert.Equal(PointerAction.None, f.Action);
+        }
+
+        f = pointer.Update(Hand(0.558f, 0.5f, 1.0f), t);
+
+        Assert.Equal(before, f.U, 6);
+    }
+
+    [Fact]
     public void PinchWhileTheHandMoves_IsIgnored()
     {
         var pointer = new HandPointer(Identity(), PinchOnly);

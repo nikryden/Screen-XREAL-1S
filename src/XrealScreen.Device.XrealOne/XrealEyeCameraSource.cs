@@ -71,11 +71,7 @@ public sealed class XrealEyeCameraSource
         try
         {
             using var client = new TcpClient { NoDelay = true, ReceiveBufferSize = 1024 * 1024 };
-            using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connectCts.CancelAfter(_options.ConnectTimeout);
-                await client.ConnectAsync(_options.Endpoints.Host, _options.Endpoints.CameraPort, connectCts.Token).ConfigureAwait(false);
-            }
+            await GlassesTcp.ConnectAsync(client, _options.Endpoints.Host, _options.Endpoints.CameraPort, _options.ConnectTimeout, "Camera stream", cancellationToken).ConfigureAwait(false);
 
             await using var stream = client.GetStream();
             var buffer = ArrayPool<byte>.Shared.Rent(256 * 1024);
@@ -105,6 +101,10 @@ public sealed class XrealEyeCameraSource
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+        }
+        catch (GlassesLinkException ex)
+        {
+            error = ex;
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {

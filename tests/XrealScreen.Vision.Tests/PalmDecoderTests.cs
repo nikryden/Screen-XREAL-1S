@@ -60,6 +60,24 @@ public class PalmDecoderTests
         Assert.Equal(PalmDecoder.Anchors[1152].X, palm.CenterX, 5);
     }
 
+    [Fact]
+    public void DecodeAll_TwoSeparatePalms_StrongestFirst_AndLimitedByMaxCount()
+    {
+        var (regressors, scores) = Empty();
+        Set(regressors, scores, anchor: 1152, logit: 2, dx: 0, dy: 0, w: 0.2f * 192, h: 0.2f * 192, keypointDx: 0);
+        Set(regressors, scores, anchor: 1153, logit: 2, dx: 0, dy: 0, w: 0.2f * 192, h: 0.2f * 192, keypointDx: 0);
+        Set(regressors, scores, anchor: 2015, logit: 4, dx: 0, dy: 0, w: 0.2f * 192, h: 0.2f * 192, keypointDx: 0);
+
+        var two = PalmDecoder.DecodeAll(regressors, scores, 0.5f, 2);
+        var one = PalmDecoder.DecodeAll(regressors, scores, 0.5f, 1);
+
+        Assert.Equal(2, two.Count);
+        Assert.Equal(PalmDecoder.Anchors[2015].X, two[0].CenterX, 5);
+        Assert.Equal(PalmDecoder.Anchors[1152].X, two[1].CenterX, 5); // the two overlapping candidates became one palm
+        Assert.Single(one);
+        Assert.Equal(two[0].CenterX, one[0].CenterX);
+    }
+
     private static (float[] Regressors, float[] Scores) Empty()
     {
         var scores = new float[PalmDecoder.AnchorCount];

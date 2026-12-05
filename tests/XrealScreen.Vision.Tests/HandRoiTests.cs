@@ -13,6 +13,13 @@ public class HandRoiTests
         Assert.Equal(expected, HandRoi.AngleUp((100, 100), (100 + dx, 100 + dy)), 4);
     }
 
+    [Theory]
+    [InlineData(0f, 0f, true)] // the same hand found twice
+    [InlineData(40f, 30f, true)]
+    [InlineData(150f, 0f, false)] // two hands side by side: half a region apart
+    public void SameHand_ComparesCentresWithAQuarterRegion(float dx, float dy, bool expected) =>
+        Assert.Equal(expected, HandRoi.SameHand(new RotatedRect(300, 200, 300, 0.1f), new RotatedRect(300 + dx, 200 + dy, 320, -0.2f)));
+
     [Fact]
     public void Transform_ShiftsTowardsTheFingersAndSquares()
     {
