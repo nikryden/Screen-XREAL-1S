@@ -30,6 +30,9 @@ public sealed class AppPreferences
     /// <summary>Games page: make the glasses the primary monitor while head look runs.</summary>
     public bool HeadLookGlassesPrimary { get; set; } = true;
 
+    /// <summary>Games page: steps, crouch and running in place move the character (M10, ADR-0017). Off by default.</summary>
+    public bool HeadLookBodyMoves { get; set; }
+
     /// <summary>Hands page: how hand control clicks (0 = pinch or dwell, 1 = pinch, 2 = dwell).</summary>
     public int HandClickMode { get; set; }
 

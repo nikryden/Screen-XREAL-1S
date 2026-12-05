@@ -46,6 +46,7 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
         StickFull = s.StickFullDegrees;
         StickSpeed = s.StickMaxCountsPerSecond;
         GlassesPrimary = App.Preferences.HeadLookGlassesPrimary;
+        BodyMoves = App.Preferences.HeadLookBodyMoves;
         _loading = false;
     }
 
@@ -89,6 +90,14 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool GlassesPrimary { get; set; }
 
+    /// <summary>Steps, crouch and running in place move the character (Skyrim keys), while head look is on.</summary>
+    [ObservableProperty]
+    public partial bool BodyMoves { get; set; }
+
+    /// <summary>What the body moves are doing, e.g. "Body: run, strafe left".</summary>
+    [ObservableProperty]
+    public partial string BodyState { get; set; } = string.Empty;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStopped))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(ToggleCommand), nameof(RecenterCommand))]
@@ -117,16 +126,18 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
     {
         base.OnPropertyChanged(e);
         if (_loading || e.PropertyName is not (nameof(ModeIndex) or nameof(Sensitivity) or nameof(VerticalScale) or nameof(InvertY)
-            or nameof(Deadband) or nameof(StickDeadZone) or nameof(StickFull) or nameof(StickSpeed) or nameof(GlassesPrimary)))
+            or nameof(Deadband) or nameof(StickDeadZone) or nameof(StickFull) or nameof(StickSpeed) or nameof(GlassesPrimary) or nameof(BodyMoves)))
         {
             return;
         }
 
         App.Preferences.HeadLook = CurrentSettings();
         App.Preferences.HeadLookGlassesPrimary = GlassesPrimary;
+        App.Preferences.HeadLookBodyMoves = BodyMoves;
         if (_engine is { } engine)
         {
             engine.Settings = App.Preferences.HeadLook;
+            engine.BodyMoves = BodyMoves;
         }
 
         _saveTimer.Stop();
@@ -174,7 +185,7 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
             }
         }
 
-        var engine = new HeadLookEngine(new XrealGlasses()) { Settings = CurrentSettings() };
+        var engine = new HeadLookEngine(new XrealGlasses()) { Settings = CurrentSettings(), BodyMoves = BodyMoves };
         engine.Message += message => _dispatcher.TryEnqueue(() => LastMessage = message);
         engine.EnabledChanged += on => _dispatcher.TryEnqueue(() => IsOn = on);
         _engine = engine;
@@ -263,6 +274,7 @@ public sealed partial class HeadLookViewModel : ObservableObject, IDisposable
         Pose = engine.IsConnected && engine.Glasses.LatestPose is { } pose
             ? string.Create(CultureInfo.CurrentCulture, $"Yaw {pose.Yaw:+0.0;-0.0;0.0}°   Pitch {pose.Pitch:+0.0;-0.0;0.0}°")
             : string.Empty;
+        BodyState = BodyMoves ? $"Body: {engine.BodyState}" : string.Empty;
     }
 
     // ---- local API (ADR-0012) -------------------------------------------------------------------

@@ -161,7 +161,7 @@ public sealed class XrealGlasses
                             break;
                         }
 
-                        var pose = new GlassesPose(_tracker.Update(samples.Current));
+                        var pose = new GlassesPose(_tracker.Update(samples.Current), samples.Current);
                         lock (_poseLock)
                         {
                             _latest = pose;

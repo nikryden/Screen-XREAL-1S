@@ -15,9 +15,10 @@ namespace XrealScreen.Sdk;
 /// </remarks>
 public readonly record struct GlassesPose
 {
-    internal GlassesPose(HeadPose pose)
+    internal GlassesPose(HeadPose pose, ImuSample sample = default)
     {
         Tracker = pose;
+        Sample = sample;
         TimestampNs = pose.TimestampNs;
         Yaw = pose.YawDegrees;
         Pitch = pose.PitchDegrees;
@@ -50,4 +51,7 @@ public readonly record struct GlassesPose
 
     /// <summary>The tracker's pose, for <see cref="Core.Gaming.HeadMouseMapper"/> and other XrealScreen.Core APIs.</summary>
     public HeadPose Tracker { get; }
+
+    /// <summary>The IMU sample this pose was made from (body moves, M10).</summary>
+    internal ImuSample Sample { get; }
 }

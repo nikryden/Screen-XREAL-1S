@@ -38,6 +38,10 @@ public sealed class HeadLookEngine
     private volatile HeadMouseSettings _settings = new();
     private volatile bool _enabled;
     private volatile bool _resetPending;
+    private readonly BodyMoveDetector _bodyDetector = new();
+    private volatile bool _bodyMoves;
+    private volatile bool _bodyStopPending;
+    private volatile string _bodyState = "off";
     private long _sends;
     private long _rejected;
 
@@ -49,6 +53,7 @@ public sealed class HeadLookEngine
         _mouse = mouse ?? MouseInjector.Instance;
         _glasses.ConnectionChanged += (_, e) =>
         {
+            _bodyStopPending |= !e.IsConnected; // never leave a key held while the glasses are gone
             // After a reconnect the head may have moved: start fresh instead of jumping.
             _resetPending |= e.IsConnected;
             Message?.Invoke(e.IsConnected
@@ -93,6 +98,29 @@ public sealed class HeadLookEngine
         }
     }
 
+    /// <summary>
+    /// Body moves (M10, ADR-0017): steps, crouch and running in place move the character with keys from
+    /// <see cref="GameProfile"/>, only while head look is on and the game has focus. Default off.
+    /// </summary>
+    public bool BodyMoves
+    {
+        get => _bodyMoves;
+        set
+        {
+            _bodyMoves = value;
+            _bodyStopPending |= !value;
+        }
+    }
+
+    /// <summary>Key bindings and the game's program files for <see cref="BodyMoves"/>. Default Skyrim.</summary>
+    public GameProfile GameProfile { get; init; } = GameProfile.Skyrim;
+
+    /// <summary>Where body-move keys go; default <see cref="GameInputInjector.Instance"/>.</summary>
+    public IGameInputSink? GameOutput { get; init; }
+
+    /// <summary>What the body is doing, e.g. "run, strafe left"; "off" when body moves are off.</summary>
+    public string BodyState => _bodyState;
+
     /// <summary>True while poses are arriving.</summary>
     public bool IsConnected => _glasses.IsConnected;
 
@@ -116,38 +144,98 @@ public sealed class HeadLookEngine
         var keys = new HotkeyState();
         int pendingX = 0, pendingY = 0;
         long lastSend = 0, nextKeyPoll = 0;
-        await foreach (var pose in _glasses.ReadPosesAsync(cancellationToken).ConfigureAwait(false))
+        var profile = GameProfile;
+        var input = new GameInput(profile, GameOutput ?? GameInputInjector.Instance, () => ForegroundProgram.IsAnyOf(profile.Executables));
+        var body = new BodyMoveController(input);
+        bool bodyActive = false;
+        try
         {
-            long now = Stopwatch.GetTimestamp();
-            if (PollHotkeys && now >= nextKeyPoll)
+            await foreach (var pose in _glasses.ReadPosesAsync(cancellationToken).ConfigureAwait(false))
             {
-                nextKeyPoll = now + Stopwatch.Frequency / 50;
-                PollKeys(keys);
-            }
+                long now = Stopwatch.GetTimestamp();
+                bool poll = now >= nextKeyPoll;
+                if (poll)
+                {
+                    nextKeyPoll = now + Stopwatch.Frequency / 50;
+                    if (PollHotkeys)
+                    {
+                        PollKeys(keys);
+                    }
+                }
 
-            if (_resetPending)
-            {
-                _resetPending = false;
-                _mapper.Reset();
-                pendingX = pendingY = 0;
-            }
+                if (_bodyStopPending || (bodyActive && !(_enabled && _bodyMoves)))
+                {
+                    _bodyStopPending = false;
+                    StopBody(body, ref bodyActive);
+                }
 
-            if (!_enabled)
-            {
-                continue;
-            }
+                if (_enabled && _bodyMoves)
+                {
+                    long ms = Environment.TickCount64;
+                    if (!bodyActive)
+                    {
+                        bodyActive = true;
+                        _bodyDetector.Reset();
+                        ReportBody(body);
+                    }
 
-            _mapper.Settings = _settings;
-            var delta = _mapper.Update(pose.Tracker);
-            pendingX += delta.X;
-            pendingY += delta.Y;
-            if ((pendingX != 0 || pendingY != 0) && now - lastSend >= MinSendIntervalTicks)
-            {
-                Interlocked.Increment(ref _mouse.Move(new MouseDelta(pendingX, pendingY)) ? ref _sends : ref _rejected);
-                pendingX = pendingY = 0;
-                lastSend = now;
+                    bool changed = _bodyDetector.Update(pose.Sample, pose.Tracker) is { } move && body.Apply(move.Move, ms);
+                    changed |= body.SetRunningInPlace(_bodyDetector.WalkingInPlace, ms);
+                    if (changed)
+                    {
+                        ReportBody(body);
+                    }
+
+                    if (poll)
+                    {
+                        input.Sync(ms); // ends taps, follows focus
+                    }
+                }
+
+                if (_resetPending)
+                {
+                    _resetPending = false;
+                    _mapper.Reset();
+                    pendingX = pendingY = 0;
+                }
+
+                if (!_enabled)
+                {
+                    continue;
+                }
+
+                _mapper.Settings = _settings;
+                var delta = _mapper.Update(pose.Tracker);
+                pendingX += delta.X;
+                pendingY += delta.Y;
+                if ((pendingX != 0 || pendingY != 0) && now - lastSend >= MinSendIntervalTicks)
+                {
+                    Interlocked.Increment(ref _mouse.Move(new MouseDelta(pendingX, pendingY)) ? ref _sends : ref _rejected);
+                    pendingX = pendingY = 0;
+                    lastSend = now;
+                }
             }
         }
+        finally
+        {
+            StopBody(body, ref bodyActive);
+        }
+    }
+
+    private void StopBody(BodyMoveController body, ref bool bodyActive)
+    {
+        body.Stop();
+        if (bodyActive || _bodyState != "off")
+        {
+            bodyActive = false;
+            _bodyState = "off";
+        }
+    }
+
+    private void ReportBody(BodyMoveController body)
+    {
+        _bodyState = body.Describe();
+        Message?.Invoke($"Body: {_bodyState}");
     }
 
     private void PollKeys(HotkeyState keys)
