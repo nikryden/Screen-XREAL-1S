@@ -30,6 +30,12 @@ public sealed class AppPreferences
     /// <summary>Games page: make the glasses the primary monitor while head look runs.</summary>
     public bool HeadLookGlassesPrimary { get; set; } = true;
 
+    /// <summary>Hands page: how hand control clicks (0 = pinch or dwell, 1 = pinch, 2 = dwell).</summary>
+    public int HandClickMode { get; set; }
+
+    /// <summary>Hands page: draw both hands as outlines in the glasses while hand control runs.</summary>
+    public bool HandShowOutlines { get; set; }
+
     /// <summary>Local API for developers (ADR-0012): named pipe <c>\\.\pipe\XrealScreen.Api</c> for the current user.</summary>
     public bool EnableLocalApi { get; set; } = true;
 

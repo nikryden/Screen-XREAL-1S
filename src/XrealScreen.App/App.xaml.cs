@@ -13,6 +13,7 @@ namespace XrealScreen.App;
 public partial class App : Application
 {
     private TrayIcon? _tray;
+    private ScreenKeyHook? _screenKeys;
     private AppApiHandler? _apiHandler;
     private LocalApiServer? _apiServer;
     private bool _exiting;
@@ -44,6 +45,8 @@ public partial class App : Application
 
     public static HeadLookViewModel HeadLook { get; private set; } = null!;
 
+    public static HandsViewModel Hands { get; private set; } = null!;
+
     public static MainWindow MainWindow { get; private set; } = null!;
 
     public static AppPreferences Preferences { get; private set; } = null!;
@@ -59,6 +62,7 @@ public partial class App : Application
         Device = new DeviceViewModel();
         Session = new SessionViewModel(dispatcher, Workspace, Tracking);
         HeadLook = new HeadLookViewModel(dispatcher);
+        Hands = new HandsViewModel(dispatcher, Session);
 
         MainWindow = new MainWindow();
         MainWindow.SetTheme(ThemeFromIndex(Preferences.Theme));
@@ -68,6 +72,13 @@ public partial class App : Application
 
         _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "XrealScreen — workspace stopped");
         _tray.CommandInvoked += OnTrayCommand;
+        Hands.RunningChanged += on =>
+        {
+            if (_tray is { } tray)
+            {
+                tray.HandsRunning = on;
+            }
+        };
         Session.Notification += (_, n) => _tray?.ShowNotification(n.Title, n.Message);
         Session.PropertyChanged += (_, e) =>
         {
@@ -76,6 +87,11 @@ public partial class App : Application
             {
                 tray.WorkspaceRunning = Session.IsRunning;
                 tray.SetTooltip(Session.IsRunning ? "XrealScreen — workspace running" : "XrealScreen — workspace stopped");
+            }
+
+            if (e.PropertyName == nameof(SessionViewModel.State))
+            {
+                UpdateScreenKeys(dispatcher);
             }
         };
 
@@ -137,6 +153,8 @@ public partial class App : Application
     public void ExitApp()
     {
         _exiting = true;
+        _screenKeys?.Dispose();
+        _screenKeys = null;
         ShutDownSession();
         _tray?.Dispose();
         _tray = null;
@@ -164,6 +182,31 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Ctrl+Alt+1…6 / Ctrl+Alt+0 only while the workspace runs and the app is not exiting.</summary>
+    private void UpdateScreenKeys(DispatcherQueue dispatcher)
+    {
+        int count = Session.IsRunning && !_exiting ? Session.VirtualScreenCount : 0;
+        if (count == 0)
+        {
+            _screenKeys?.Dispose();
+            _screenKeys = null;
+            return;
+        }
+
+        if (_screenKeys is not null)
+        {
+            _screenKeys.ScreenCount = count;
+            return;
+        }
+
+        _screenKeys = new ScreenKeyHook(count);
+        _screenKeys.Pressed += number => dispatcher.TryEnqueue(() => Session.OnScreenKey(number));
+        if (!_screenKeys.Installed)
+        {
+            Session.LogMessage("Ctrl+Alt+0…6 not available: Windows refused the keyboard hook");
+        }
+    }
+
     private void OnTrayCommand(TrayCommand command)
     {
         switch (command)
@@ -186,6 +229,9 @@ public partial class App : Application
                     Session.TakeScreenshotCommand.Execute(null);
                 }
 
+                break;
+            case TrayCommand.ToggleHands:
+                Hands.Toggle();
                 break;
             case TrayCommand.ToggleWorkspace:
                 if (Session.IsRunning)
@@ -223,6 +269,7 @@ public partial class App : Application
             _apiHandler?.Dispose();
         }
 
+        Hands.Dispose();
         HeadLook.Dispose();
         Session.Dispose();
         Tracking.Dispose();

@@ -34,6 +34,80 @@ internal static unsafe partial class CaptureInterop
     /// <summary>HMONITOR for a point on the desktop (e.g. a monitor's top-left from CCD), or zero.</summary>
     public static IntPtr MonitorAt(int x, int y) => MonitorFromPoint(new POINT { X = x, Y = y }, 0 /* MONITOR_DEFAULTTONULL */);
 
+    private const int DeviceNameLength = 32; // CCHDEVICENAME
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFOEXW
+    {
+        public uint Size;
+        public RECT Monitor;
+        public RECT Work;
+        public uint Flags;
+        public fixed char Device[DeviceNameLength];
+    }
+
+    /// <summary>State for one <see cref="MonitorForDevice"/> walk, passed to the callback by pointer.</summary>
+    private struct DeviceSearch
+    {
+        public char* Name;
+        public int NameLength;
+        public IntPtr Found;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, delegate* unmanaged[Stdcall]<IntPtr, IntPtr, RECT*, IntPtr, int> callback, IntPtr data);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(IntPtr hmonitor, MONITORINFOEXW* info);
+
+    /// <summary>
+    /// HMONITOR whose GDI device name is <paramref name="deviceName"/> (e.g. <c>\\.\DISPLAY9</c>), or zero.
+    /// Unlike a point lookup this cannot hit a neighbour that overlaps the monitor's top-left.
+    /// </summary>
+    public static IntPtr MonitorForDevice(string deviceName)
+    {
+        ArgumentNullException.ThrowIfNull(deviceName);
+        fixed (char* name = deviceName)
+        {
+            var search = new DeviceSearch { Name = name, NameLength = deviceName.Length };
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, &MatchDevice, (IntPtr)(&search));
+            return search.Found;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    private static int MatchDevice(IntPtr hmonitor, IntPtr hdc, RECT* rect, IntPtr data)
+    {
+        var search = (DeviceSearch*)data;
+        var info = new MONITORINFOEXW { Size = (uint)sizeof(MONITORINFOEXW) };
+        if (!GetMonitorInfo(hmonitor, &info))
+        {
+            return 1; // keep walking
+        }
+
+        var device = new ReadOnlySpan<char>(info.Device, DeviceNameLength);
+        int end = device.IndexOf('\0');
+        device = end < 0 ? device : device[..end];
+        if (!device.Equals(new ReadOnlySpan<char>(search->Name, search->NameLength), StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
+
+        search->Found = hmonitor;
+        return 0; // stop
+    }
+
     public static IDirect3DDevice CreateWinRtDevice(ID3D11Device device)
     {
         using var dxgi = device.QueryInterface<IDXGIDevice>();

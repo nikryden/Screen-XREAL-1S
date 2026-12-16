@@ -44,6 +44,9 @@ public static class WorkspaceRecovery
             store.Delete();
         }
 
+        // Windows can leave a window off-screen when a monitor disappears under it.
+        DeskWindows.RescueStrays(topology.GetActiveMonitors());
+
         return $"Restored your monitors after an unexpected stop ({leftovers} leftover virtual screen(s) removed{(layout is null ? string.Empty : ", layout and refresh rates restored")}).";
     }
 

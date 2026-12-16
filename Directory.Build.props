@@ -4,6 +4,8 @@
     <TargetPlatformMinVersion>10.0.22621.0</TargetPlatformMinVersion>
     <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
     <LangVersion>latest</LangVersion>
+    <!-- DirectML (hand models on the graphics card): never copy its debug layer (DirectML.Debug.dll) into outputs -->
+    <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

@@ -42,6 +42,14 @@ Only PID `0x043E` was seen; `0x043D` (from XRLinuxDriver) remains [from-GPL:fact
 - Consequences: **120 Hz is only available with UltraWide Off**, so the virtual workspace mode (our own rendering) should run the glasses in Off @ 1920×1200 / 120 Hz. Native ultrawide modes are 60 Hz (32:9, 16:18) or up to 90 Hz (21:9). Our virtual 16:9 base stays 1920×1080; the glasses' own "Off" signal is 1920×1200.
 - Glasses and virtual monitors render on the same AMD adapter (virtual monitors report their own IddCx adapter LUID).
 
+## USB network can freeze while the picture keeps working [verified-hw]
+2026-12-05, XREAL 1S, software 2.1.0 (last read 2026-11-28), with the user:
+- After about 5 minutes of head look in Skyrim with hand control on (colour camera, HEVC on 52995, plus the IMU on 52998), the IMU stream went silent **without the connection closing**. The glasses were not warm.
+- The glasses then answered nothing on the USB network: no ping to 169.254.2.1, ARP stuck in "Probe", TCP connects to 52996/52998/52999 timed out, and the adapter received 0 bytes while Windows kept sending. The NCM adapter (`MI_01`) stayed "Up", every USB interface stayed OK, Windows logged no USB or network error, and the **picture in the glasses kept working**.
+- Cause unknown: the camera stream's load on the link is a [hypothesis], not shown.
+- Recovery: replug or restart; which one is enough is not yet known.
+- App consequence: a TCP read on the silent link waits forever, so every stream needs a stall timeout and a retry (IMU: 1.5 s, `XrealOneImuOptions.StallTimeout`; colour video: 4 s). A connect timeout now says the link may have stopped and to replug (`GlassesTcp`).
+
 ## OSD (glasses menu) relevant to us
 Source: XREAL One-series user guide and tutorials (apply to "One/1S"); see `docs/legal/SOURCES.md`.
 - **Two screen modes:** **Anchor** (screen fixed in mid-air, glasses' own 3DoF) and **Follow** (screen fixed in front of the eyes). **Single-click X** toggles; saved until next use. Long-press X recenters in Anchor.

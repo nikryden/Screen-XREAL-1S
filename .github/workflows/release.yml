@@ -1,7 +1,10 @@
-# Builds XrealScreen-<version>-x64.msi (ADR-0013) and attaches it to the GitHub release.
+# Builds XrealScreen-<version>-x64.msi (ADR-0013) and publishes the GitHub release with it.
 #
-# Trigger: publish a release with a tag like v0.2.0 (version = tag without "v"), or run it by hand
-# (Actions -> Release MSI -> Run workflow) to get the MSI as a workflow artifact.
+# Trigger: push a tag like v0.2.0 (version = tag without "v"):
+#   git tag -a v0.2.0 -m "notes" && git push origin v0.2.0
+# The workflow creates the release (notes = the tag message) and attaches the MSI and XrealScreen-Driver.zip;
+# an existing release with that tag just gets the files. Or run it by hand (Actions -> Release MSI ->
+# Run workflow) to get the MSI as a workflow artifact only. driver-v* tags do not match.
 #
 # Driver (virtual-display-rs, signed with the driver TEST certificate), first match wins:
 #   1. downloaded from the pre-release DRIVER_TAG (XrealScreen-Driver.zip, built locally with
@@ -13,8 +16,8 @@
 name: Release MSI
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
   workflow_dispatch:
     inputs:
       version:
@@ -23,7 +26,7 @@ on:
         default: '0.1.0'
 
 permissions:
-  contents: write   # upload the MSI to the release
+  contents: write   # create the release and upload the MSI
 
 jobs:
   msi:
@@ -46,7 +49,7 @@ jobs:
       - name: Version
         id: version
         run: |
-          $v = if ('${{ github.event_name }}' -eq 'release') { '${{ github.event.release.tag_name }}' } else { '${{ inputs.version }}' }
+          $v = if ('${{ github.event_name }}' -eq 'push') { '${{ github.ref_name }}' } else { '${{ inputs.version }}' }
           $v = $v.TrimStart('v')
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "version '$v' must be x.y.z (tag v1.2.3)" }
           "value=$v" >> $env:GITHUB_OUTPUT
@@ -115,10 +118,11 @@ jobs:
           name: XrealScreen-${{ steps.version.outputs.value }}-x64.msi
           path: artifacts/msi/XrealScreen-${{ steps.version.outputs.value }}-x64.msi
 
-      - name: Attach to release
-        if: github.event_name == 'release'
+      - name: Publish release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           $assets = @("artifacts\msi\XrealScreen-${{ steps.version.outputs.value }}-x64.msi")
           # Standalone driver zip too: the Store app's "Get the driver" links to releases/latest
@@ -126,5 +130,17 @@ jobs:
             .\installer\Build-DriverPackage.ps1
             $assets += 'artifacts\driver-installer\XrealScreen-Driver.zip'
           }
-          gh release upload '${{ github.event.release.tag_name }}' @assets --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
+          $ErrorActionPreference = 'Continue'
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --clobber
+          } else {
+            # the release is created by this workflow's token, so it does not start another workflow run
+            # notes = the annotated tag's message (fetched explicitly: the checkout is shallow)
+            git fetch --force origin "refs/tags/${env:TAG}:refs/tags/${env:TAG}" 2>&1 | ForEach-Object { "$_" }
+            $notes = (git for-each-ref "refs/tags/$env:TAG" --format='%(contents)') -join "`n"
+            if (-not $notes.Trim()) { $notes = "XrealScreen ${{ steps.version.outputs.value }}" }
+            Set-Content "$env:RUNNER_TEMP/notes.md" $notes -Encoding UTF8
+            gh release create $env:TAG @assets --verify-tag --notes-file "$env:RUNNER_TEMP/notes.md" --title "XrealScreen ${{ steps.version.outputs.value }}"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'publishing the release failed' }

@@ -44,6 +44,8 @@ public sealed record WorkspaceSummary(PresenterStats? Render, long CapturedFrame
 /// </summary>
 public sealed class WorkspaceEngine : IAsyncDisposable
 {
+    private static readonly TimeSpan TrackingRetryDelay = TimeSpan.FromSeconds(2);
+
     private readonly Lock _poseLock = new();
     private CancellationTokenSource? _stopCts;
     private Task? _runTask;
@@ -123,6 +125,43 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         _stabilizer?.Reset();
     }
 
+    private volatile string[] _screenNames = [];
+
+    /// <summary>GDI names of the running session's virtual screens in screen order (empty for one not attached); empty when none run.</summary>
+    public IReadOnlyList<string> VirtualScreenNames => _screenNames;
+
+    private volatile bool _screensMoveWithHead;
+
+    /// <summary>True while an App head tracking session runs (the screens move in the glasses picture as the head turns).</summary>
+    public bool ScreensMoveWithHead => _screenNames.Length > 0 && _screensMoveWithHead;
+
+    /// <summary>Ctrl+Alt+1…6: moves the active window onto virtual screen <paramref name="number"/> (1 = first).</summary>
+    /// <returns>The moved window's title, or null when nothing was moved (no such screen, no movable window, elevated app).</returns>
+    public string? MoveActiveWindowToScreen(int number)
+    {
+        var names = _screenNames;
+        return names.Length == 0 ? null : DeskWindows.SendForegroundTo(ActiveMonitors(), names, number);
+    }
+
+    /// <summary>Ctrl+Alt+0: moves the mouse cursor to the centre of the middle virtual screen.</summary>
+    public bool MoveCursorToGlasses()
+    {
+        var names = _screenNames;
+        return names.Length > 0 && DeskWindows.CursorToGlasses(ActiveMonitors(), names);
+    }
+
+    private static IReadOnlyList<DisplayMonitor> ActiveMonitors()
+    {
+        try
+        {
+            return new CcdDisplayTopology().GetActiveMonitors();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return []; // display change in progress
+        }
+    }
+
     /// <summary>Starts a session; returns when the glasses show the workspace (or throws).</summary>
     public async Task StartAsync(WorkspaceOptions options, CancellationToken cancellationToken)
     {
@@ -144,7 +183,12 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         if (_state != WorkspaceState.Running)
         {
             await _runTask.ConfigureAwait(false); // wait for cleanup to finish
-            throw LastError ?? new OperationCanceledException("Workspace start was cancelled.");
+            if (LastError is { } error)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw(); // keeps the session's stack in crash.log
+            }
+
+            throw new OperationCanceledException("Workspace start was cancelled.");
         }
     }
 
@@ -177,6 +221,62 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
     private void Info(string message) => Log?.Invoke(this, message);
 
+    private void RescueStrays(CcdDisplayTopology topology)
+    {
+        int rescued = DeskWindows.RescueStrays(topology.GetActiveMonitors());
+        if (rescued > 0)
+        {
+            Info($"brought {rescued} off-screen window(s) back to the desk monitor");
+        }
+    }
+
+    /// <summary>
+    /// HMONITOR of a CCD monitor: by GDI device name, else by its centre point. The top-left point can belong
+    /// to a neighbour while a new virtual monitor still shares its origin.
+    /// </summary>
+    private static IntPtr MonitorHandle(DisplayMonitor monitor)
+    {
+        IntPtr byName = MonitorCapture.MonitorForDevice(monitor.GdiDeviceName);
+        return byName != IntPtr.Zero
+            ? byName
+            : MonitorCapture.MonitorAt(monitor.X + (monitor.Resolution.Width / 2), monitor.Y + (monitor.Resolution.Height / 2));
+    }
+
+    /// <summary>
+    /// Starts capture of a virtual monitor. A brand-new indirect monitor can be in the topology before
+    /// Windows.Graphics.Capture accepts its HMONITOR (E_INVALIDARG), so this retries for about five seconds.
+    /// A size Windows has not used for that monitor before (e.g. Fill screens) seems to take longer [hypothesis, 2026-11-28].
+    /// Idea from the fork nielsver/XrealScreen (commit 5be8426).
+    /// </summary>
+    private async Task<MonitorCapture> OpenCaptureAsync(GraphicsDevice gd, DisplayMonitor monitor, CancellationToken ct)
+    {
+        const int attempts = 12;
+        for (int attempt = 1; ; attempt++)
+        {
+            IntPtr hmon = MonitorHandle(monitor);
+            try
+            {
+                if (hmon != IntPtr.Zero)
+                {
+                    return new MonitorCapture(gd.Device, hmon);
+                }
+
+                if (attempt == attempts)
+                {
+                    throw new InvalidOperationException($"{monitor.GdiDeviceName} has no HMONITOR; capture not possible.");
+                }
+
+                Info($"capture {monitor.GdiDeviceName}: no HMONITOR yet (attempt {attempt})");
+            }
+            catch (ArgumentException ex) when (attempt < attempts)
+            {
+                Info($"capture {monitor.GdiDeviceName} not ready (attempt {attempt}): {ex.Message}");
+            }
+
+            await Task.Delay(400, ct).ConfigureAwait(false);
+        }
+    }
+
     private Task RunAsync(WorkspaceOptions o, CancellationToken stop) =>
         o.Kind == WorkspaceKind.GlassesAnchor ? RunAnchorAsync(o, stop) : RunTrackingAsync(o, stop);
 
@@ -191,13 +291,15 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         var store = new LayoutSnapshotStore();
         using var provider = new VirtualDisplayRsProvider(topology);
         var captures = new List<MonitorCapture>();
+        var virtuals = new List<VirtualDisplay>();
         long capturedFrames = 0;
         bool changedDesktop = false;
         try
         {
             var glasses = GlassesDisplayLocator.FindGlasses(topology.GetActiveMonitors())
                 ?? throw new InvalidOperationException("Glasses monitor not found. Connect the glasses and use an extended display.");
-            if (!AnchorSplit.IsUltrawideSignal(glasses.Resolution))
+            var nativeMode = GlassesPictureSetup.Choose(glassesAnchor: true, topology.GetSupportedModes(glasses.GdiDeviceName)).Mode;
+            if (nativeMode is null && !AnchorSplit.IsUltrawideSignal(glasses.Resolution))
             {
                 throw new InvalidOperationException(
                     $"The glasses send {glasses.Resolution}. In the glasses menu set Spatial Screen → UltraWide Mode to 32:9, 21:9 or 16:18, and single-click X for Anchor mode.");
@@ -209,8 +311,22 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             changedDesktop = true;
+
+            // Windows may run the glasses at a smaller mode (e.g. 2048×1080 in 32:9); the split needs the native one.
+            if (nativeMode is { } native && !GlassesPictureSetup.IsCurrent(glasses, native))
+            {
+                Info(topology.TrySetMode(glasses.GdiDeviceName, native)
+                    ? $"glasses: {glasses.Resolution} → {native.Resolution} @ {native.RefreshHz} Hz (native UltraWide mode; restored on stop)"
+                    : $"glasses: Windows rejected {native.Resolution} @ {native.RefreshHz} Hz; staying at {glasses.Resolution}");
+                await Task.Delay(1500, stop).ConfigureAwait(false);
+                glasses = GlassesDisplayLocator.FindGlasses(topology.GetActiveMonitors()) ?? glasses;
+            }
+
+            if (!AnchorSplit.IsUltrawideSignal(glasses.Resolution))
+            {
+                throw new InvalidOperationException($"The glasses run at {glasses.Resolution}, not an UltraWide mode; set it in Windows display settings or the glasses menu.");
+            }
             var rects = AnchorSplit.Split(glasses.Resolution, o.ScreenCount, o.AnchorGapPixels, o.AnchorAspect);
-            var virtuals = new List<VirtualDisplay>();
             foreach (var rect in rects)
             {
                 var vd = await provider.AddAsync(new Resolution(rect.Width, rect.Height), 60, stop).ConfigureAwait(false);
@@ -219,13 +335,19 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
+            _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
+            _screensMoveWithHead = false;
 
             var monitors = topology.GetActiveMonitors();
             glasses = GlassesDisplayLocator.FindGlasses(monitors) ?? glasses;
             Info($"glasses: {glasses.Resolution} @ {glasses.RefreshHz} Hz — held still by the glasses (Anchor mode)");
 
-            using var gd = GraphicsDevice.CreateForMonitor(MonitorCapture.MonitorAt(glasses.X, glasses.Y));
+            using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f) };
+
+            // declared after the device and scene, so disposed before them: a capture must not copy a frame into a
+            // disposed scene (NullReferenceException in ScreenSurface.Update on stop, user 2026-11-28)
+            using var stopCaptures = new CaptureStopper(captures);
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
             for (int i = 0; i < virtuals.Count; i++)
             {
@@ -237,7 +359,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 }
 
                 var surface = scene.AddFlatScreen(rects[i], glasses.Resolution.Width, glasses.Resolution.Height, m.Resolution.Width, m.Resolution.Height);
-                var capture = new MonitorCapture(gd.Device, MonitorCapture.MonitorAt(m.X, m.Y));
+                var capture = await OpenCaptureAsync(gd, m, stop).ConfigureAwait(false);
                 capture.FrameArrived += f =>
                 {
                     surface.Update(f.Texture, f.Width, f.Height);
@@ -282,6 +404,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         }
         finally
         {
+            _screenNames = [];
             foreach (var c in captures)
             {
                 c.Dispose();
@@ -289,7 +412,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             if (changedDesktop)
             {
-                await RestoreDesktopAsync(provider, topology, store, []).ConfigureAwait(false);
+                await RestoreDesktopAsync(provider, topology, store, virtuals, []).ConfigureAwait(false);
             }
 
             SetState(LastError is null ? WorkspaceState.Stopped : WorkspaceState.Faulted);
@@ -304,6 +427,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         var store = new LayoutSnapshotStore();
         using var provider = new VirtualDisplayRsProvider(topology);
         var captures = new List<MonitorCapture>();
+        var virtuals = new List<VirtualDisplay>();
         var desktopRestore = new List<(string Gdi, DisplayMode Mode)>();
         using var stopTracking = new CancellationTokenSource();
         Task trackingTask = Task.CompletedTask;
@@ -334,7 +458,6 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             // Virtual monitors.
             var specs = Enumerable.Range(1, Math.Clamp(o.ScreenCount, 1, WorkspaceLayout.MaxScreens)).Select(i => new ScreenSpec(i, o.Mode)).ToList();
             var placements = WorkspaceLayout.Compute(specs, new WorkspaceSettings { Preset = o.Preset, DistanceMeters = o.DistanceMeters });
-            var virtuals = new List<VirtualDisplay>();
             foreach (var spec in specs)
             {
                 var vd = await provider.AddAsync(spec.Resolution, 60, stop).ConfigureAwait(false);
@@ -343,6 +466,8 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             }
 
             await PrepareDesktopAsync(o, topology, virtuals, glasses, stop).ConfigureAwait(false);
+            _screenNames = virtuals.Select(v => v.GdiDeviceName ?? "").ToArray();
+            _screensMoveWithHead = true;
 
             // Other monitors to the glasses refresh (DWM clock, ADR-0009).
             if (o.SyncDesktopRefresh)
@@ -380,9 +505,13 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             Info($"glasses: {glasses.Resolution} @ {glasses.RefreshHz} Hz (vblank {measuredHz:F1} Hz)");
 
             // GPU, scene, capture.
-            using var gd = GraphicsDevice.CreateForMonitor(MonitorCapture.MonitorAt(glasses.X, glasses.Y));
+            using var gd = GraphicsDevice.CreateForMonitor(MonitorHandle(glasses));
             Info($"GPU: {gd.AdapterName}");
             using var scene = new WorkspaceScene(gd) { ClearColor = new Vortice.Mathematics.Color4(0.02f, 0.02f, 0.03f, 1f) };
+
+            // declared after the device and scene, so disposed before them: a capture must not copy a frame into a
+            // disposed scene (NullReferenceException in ScreenSurface.Update on stop, user 2026-11-28)
+            using var stopCaptures = new CaptureStopper(captures);
             await MonitorCapture.RequestBorderlessAsync().ConfigureAwait(false);
             for (int i = 0; i < virtuals.Count; i++)
             {
@@ -394,7 +523,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 }
 
                 var surface = scene.AddScreen(placements[i], m.Resolution.Width, m.Resolution.Height);
-                var capture = new MonitorCapture(gd.Device, MonitorCapture.MonitorAt(m.X, m.Y));
+                var capture = await OpenCaptureAsync(gd, m, stop).ConfigureAwait(false);
                 capture.FrameArrived += f =>
                 {
                     surface.Update(f.Texture, f.Width, f.Height);
@@ -421,12 +550,44 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 var tracker = _tracker;
                 trackingTask = Task.Run(async () =>
                 {
-                    await foreach (var sample in imu.ReadAsync(stopTracking.Token).ConfigureAwait(false))
+                    // Reconnect until stopped: the glasses can drop or silence the IMU stream mid-session
+                    // ([verified-hw] 2026-12-05); without this the screens froze until Stop.
+                    string? outage = null;
+                    while (true)
                     {
-                        var pose = tracker.Update(sample);
-                        lock (_poseLock)
+                        try
                         {
-                            _latest = pose;
+                            await foreach (var sample in imu.ReadAsync(stopTracking.Token).ConfigureAwait(false))
+                            {
+                                if (outage is not null)
+                                {
+                                    outage = null;
+                                    Info("tracking: glasses connected again");
+                                }
+
+                                var pose = tracker.Update(sample);
+                                lock (_poseLock)
+                                {
+                                    _latest = pose;
+                                }
+                            }
+
+                            ReportOutage("the IMU stream ended");
+                        }
+                        catch (IOException ex)
+                        {
+                            ReportOutage(ex.Message);
+                        }
+
+                        await Task.Delay(TrackingRetryDelay, stopTracking.Token).ConfigureAwait(false);
+                    }
+
+                    void ReportOutage(string error)
+                    {
+                        if (outage != error)
+                        {
+                            outage = error;
+                            Info($"tracking: {error} (retrying every {TrackingRetryDelay.TotalSeconds:0} s)");
                         }
                     }
                 }, stopTracking.Token);
@@ -514,6 +675,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         }
         finally
         {
+            _screenNames = [];
             await stopTracking.CancelAsync().ConfigureAwait(false);
             try
             {
@@ -535,7 +697,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
 
             if (changedDesktop)
             {
-                await RestoreDesktopAsync(provider, topology, store, desktopRestore).ConfigureAwait(false);
+                await RestoreDesktopAsync(provider, topology, store, virtuals, desktopRestore).ConfigureAwait(false);
             }
 
             _tracker = null;
@@ -630,6 +792,7 @@ public sealed class WorkspaceEngine : IAsyncDisposable
     private async Task ArrangeDesktopAsync(WorkspaceOptions o, CcdDisplayTopology topology, List<VirtualDisplay> virtuals, DisplayMonitor glasses, CancellationToken stop)
     {
         await Task.Delay(1000, stop).ConfigureAwait(false);
+        var forced = new List<VirtualDisplay>();
         foreach (var vd in virtuals.Where(v => v.GdiDeviceName is not null))
         {
             var current = topology.GetActiveMonitors().FirstOrDefault(m => m.GdiDeviceName == vd.GdiDeviceName);
@@ -637,7 +800,24 @@ public sealed class WorkspaceEngine : IAsyncDisposable
             {
                 bool ok = topology.TrySetMode(vd.GdiDeviceName!, new DisplayMode(vd.Resolution, vd.RefreshHz, 32));
                 Info($"{vd.GdiDeviceName}: Windows restored {current.Resolution}; set {vd.Resolution}: {(ok ? "ok" : "rejected")}");
+                forced.Add(vd);
             }
+        }
+
+        // Wait (up to 3 s) until every forced size is live: each mode change gives the monitor a new HMONITOR.
+        for (int i = 0; i < 15 && forced.Count > 0; i++)
+        {
+            var live = topology.GetActiveMonitors();
+            forced.RemoveAll(vd => live.Any(m => m.GdiDeviceName == vd.GdiDeviceName && m.Resolution == vd.Resolution));
+            if (forced.Count > 0)
+            {
+                await Task.Delay(200, stop).ConfigureAwait(false);
+            }
+        }
+
+        if (forced.Count > 0)
+        {
+            Info($"still not at the wanted size: {string.Join(", ", forced.Select(v => $"{v.GdiDeviceName} {v.Resolution}"))}");
         }
 
         await Task.Delay(800, stop).ConfigureAwait(false);
@@ -668,10 +848,17 @@ public sealed class WorkspaceEngine : IAsyncDisposable
         Info("could not reorder the desktop; the workspace runs anyway (the mouse may need to cross the glasses area)");
     }
 
-    private async Task RestoreDesktopAsync(VirtualDisplayRsProvider provider, CcdDisplayTopology topology, LayoutSnapshotStore store, List<(string Gdi, DisplayMode Mode)> desktopRestore)
+    private async Task RestoreDesktopAsync(VirtualDisplayRsProvider provider, CcdDisplayTopology topology, LayoutSnapshotStore store, List<VirtualDisplay> virtuals, List<(string Gdi, DisplayMode Mode)> desktopRestore)
     {
         try
         {
+            var virtualNames = virtuals.Where(v => v.GdiDeviceName is not null).Select(v => v.GdiDeviceName!).ToList();
+            int returned = DeskWindows.ReturnFromVirtualScreens(topology.GetActiveMonitors(), virtualNames);
+            if (returned > 0)
+            {
+                Info($"moved {returned} window(s) from the virtual screens to the desk monitor");
+            }
+
             await provider.RemoveAllOwnedAsync(CancellationToken.None).ConfigureAwait(false);
             await Task.Delay(1000, CancellationToken.None).ConfigureAwait(false);
             var saved = await store.LoadAsync(CancellationToken.None).ConfigureAwait(false);
@@ -686,11 +873,24 @@ public sealed class WorkspaceEngine : IAsyncDisposable
                 topology.TrySetMode(gdi, original);
             }
 
+            RescueStrays(topology);
             Info($"cleanup: virtual monitors removed, layout restored{(desktopRestore.Count > 0 ? ", desktop refresh restored" : "")}");
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception)
         {
             Info($"cleanup incomplete: {ex.Message} — run `xrs vdd clear` / `xrs display restore`.");
+        }
+    }
+}
+
+/// <summary>Disposes the captures when it goes out of scope (MonitorCapture.Dispose is idempotent).</summary>
+internal sealed class CaptureStopper(List<MonitorCapture> captures) : IDisposable
+{
+    public void Dispose()
+    {
+        foreach (var capture in captures)
+        {
+            capture.Dispose();
         }
     }
 }

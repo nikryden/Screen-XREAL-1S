@@ -125,13 +125,30 @@ public sealed partial class FieldMap : UserControl
 
         foreach (var (id, left, top, width, height, yaw) in Screens(sx, sy, cx, cy))
         {
+            // Clip to the field: wide screens at large yaw reach past ±90°. A cut side has no border, so it reads as continuing.
+            double right = left + Math.Max(8, width);
+            double bottom = top + Math.Max(8, height);
+            double visLeft = Math.Max(0, left);
+            double visTop = Math.Max(0, top);
+            double visRight = Math.Min(w, right);
+            double visBottom = Math.Min(h, bottom);
+            if (visRight - visLeft < 1 || visBottom - visTop < 1)
+            {
+                continue;
+            }
+
             bool primary = id == _workspace.PrimaryScreenIndex;
+            double edge = primary ? 2.5 : 1.5;
             var block = new Border
             {
-                Width = Math.Max(8, width),
-                Height = Math.Max(8, height),
+                Width = visRight - visLeft,
+                Height = visBottom - visTop,
                 BorderBrush = Screen,
-                BorderThickness = new Thickness(primary ? 2.5 : 1.5),
+                BorderThickness = new Thickness(
+                    left < 0 ? 0 : edge,
+                    top < 0 ? 0 : edge,
+                    right > w ? 0 : edge,
+                    bottom > h ? 0 : edge),
                 Background = new SolidColorBrush(ColorHelper.FromArgb(22, 31, 79, 143)),
                 Child = new TextBlock
                 {
@@ -145,14 +162,14 @@ public sealed partial class FieldMap : UserControl
                     VerticalAlignment = VerticalAlignment.Center,
                 },
             };
-            Canvas.SetLeft(block, left);
-            Canvas.SetTop(block, top);
+            Canvas.SetLeft(block, visLeft);
+            Canvas.SetTop(block, visTop);
             _canvas.Children.Add(block);
         }
 
         if (_tracking is { HasPose: true })
         {
-            double x = cx - _tracking.Yaw * sx;
+            double x = Math.Clamp(cx - _tracking.Yaw * sx, 0, w); // beyond ±90° the line waits at the edge
             AddLine(x, -4, x, h + 2, Signal, 2);
             var tag = new TextBlock
             {
@@ -162,7 +179,7 @@ public sealed partial class FieldMap : UserControl
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 Foreground = Signal,
             };
-            Canvas.SetLeft(tag, Math.Min(x + 5, w - 80));
+            Canvas.SetLeft(tag, Math.Max(0, Math.Min(x + 5, w - 80)));
             Canvas.SetTop(tag, 4);
             _canvas.Children.Add(tag);
         }

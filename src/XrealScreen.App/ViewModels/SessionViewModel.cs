@@ -113,7 +113,7 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
     /// <summary>Why the chosen workspace type cannot use the glasses' current mode, or null when it can (or no glasses are found).</summary>
     private string? GlassesModeProblem()
     {
-        if (!_workspace.IsGlassesAnchor || GlassesSignal.CurrentResolution() is not { } r || AnchorSplit.IsUltrawideSignal(r))
+        if (!_workspace.IsGlassesAnchor || GlassesSignal.NativeResolution() is not { } r || AnchorSplit.IsUltrawideSignal(r))
         {
             return null;
         }
@@ -269,6 +269,36 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
 
     /// <summary>Saved workspace names (local API).</summary>
     public IReadOnlyList<string> SavedWorkspaceNames => _library.List();
+
+    /// <summary>Virtual screens of the running workspace (0 when stopped).</summary>
+    public int VirtualScreenCount => _engine.VirtualScreenNames.Count;
+
+    /// <summary>Where hand control points (Hands page): see <see cref="XrealScreen.Host.Hands.HandTargetArea"/>.</summary>
+    public System.Drawing.Rectangle? HandTargetArea(out string reason) =>
+        XrealScreen.Host.Hands.HandTargetArea.Resolve(new XrealScreen.Display.CcdDisplayTopology().GetActiveMonitors(), _engine.VirtualScreenNames, _engine.ScreensMoveWithHead, out reason);
+
+    /// <summary>Ctrl+Alt+1…6: active window to that virtual screen; Ctrl+Alt+0: cursor to the middle virtual screen. UI thread.</summary>
+    public void OnScreenKey(int number)
+    {
+        if (!IsRunning)
+        {
+            return;
+        }
+
+        if (number == 0)
+        {
+            if (!_engine.MoveCursorToGlasses())
+            {
+                AddLog("Ctrl+Alt+0: no virtual screen found for the cursor");
+            }
+
+            return;
+        }
+
+        AddLog(_engine.MoveActiveWindowToScreen(number) is { } title
+            ? $"Ctrl+Alt+{number}: \"{title}\" moved to screen {number}"
+            : $"Ctrl+Alt+{number}: no window moved (no active app window, or it runs as administrator)");
+    }
 
     /// <summary>Writes a line to the Home page log (local API connections).</summary>
     public void LogMessage(string message) => AddLog(message);
@@ -479,8 +509,8 @@ public sealed partial class SessionViewModel : ObservableObject, IDisposable
             _poseTimer.Start();
             StatusTitle = "Workspace running";
             StatusMessage = _workspace.KindIndex == 0
-                ? "Move the mouse right from your desk monitor onto the virtual screens. Recenter: long-press X on the glasses. Ctrl+Alt+Q stops."
-                : "Move the mouse right from your desk monitor onto the virtual screens. Ctrl+Alt+R recenter · Ctrl+Alt+Plus/Minus closer/farther · Ctrl+Alt+PageUp/PageDown screens up/down · Ctrl+Alt+Q stop.";
+                ? "Move the mouse right from your desk monitor onto the virtual screens. Recenter: long-press X on the glasses. Ctrl+Alt+1…6 sends the active window to a screen, Ctrl+Alt+0 the cursor to the middle screen. Ctrl+Alt+Q stops."
+                : "Move the mouse right from your desk monitor onto the virtual screens. Ctrl+Alt+R recenter · Ctrl+Alt+Plus/Minus closer/farther · Ctrl+Alt+PageUp/PageDown screens up/down · Ctrl+Alt+1…6 active window to a screen, Ctrl+Alt+0 cursor to the middle screen · Ctrl+Alt+Q stop.";
             Severity = InfoBarSeverity.Success;
         }
         else if (state is WorkspaceState.Stopped or WorkspaceState.Faulted)

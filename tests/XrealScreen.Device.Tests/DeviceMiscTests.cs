@@ -21,6 +21,16 @@ public class DeviceMiscTests
         Assert.Null(GlassesCatalog.Find(0x1234, 0x043E));
     }
 
+    [Theory]
+    [InlineData(0x4101, GlassesModel.One)]
+    [InlineData(0x4102, GlassesModel.XReal1S)]
+    [InlineData(0x4199, GlassesModel.Unknown)]
+    public void Catalog_FindsDisplayByEdid(int productCode, GlassesModel expected)
+    {
+        Assert.Equal(expected, GlassesCatalog.FindDisplay(GlassesCatalog.XrealEdidManufacturer, productCode)?.Model);
+        Assert.Null(GlassesCatalog.FindDisplay("ABC", productCode));
+    }
+
     [Fact]
     public async Task Xrcap_RoundTrip()
     {

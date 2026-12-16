@@ -8,10 +8,12 @@ Applies to XREAL One / One Pro per community sources and **verified on XREAL 1S*
 | Data link | USB NCM network adapter "UsbNcm Host Device" (USB interface MI_01) | one-xr, SamiMitwalli | [verified-hw] 1S fw 15.01.03.522 |
 | Glasses IP | `169.254.2.1` | one-xr, SamiMitwalli | [verified-hw] 1S fw 15.01.03.522 |
 | PC IP | `169.254.2.10/24` | one-xr | [verified-hw] 1S fw 15.01.03.522 |
-| TCP 52996 | metadata (content not yet read) | one-xr, Grayscale-Feed port list | port open: [verified-hw] 1S fw 15.01.03.522 |
-| TCP 52997 | camera (Eye accessory) | Grayscale-Feed port list | port open: [verified-hw] 1S fw 15.01.03.522 |
+| TCP 52996 | metadata: magic `27 31`, 32-byte messages at 90 Hz (timestamp + counter, no pose; see `xreal-eye-camera.md`) | one-xr, Grayscale-Feed port list | port open: [verified-hw] 1S fw 15.01.03.522; rate [verified-hw] 2026-10-29 |
+| TCP 52997 | Eye camera: 8-bit grayscale 512×378, 60 fps (Gesture Control on) or 15 fps (off), same framing shape (see `xreal-eye-camera.md`) | Grayscale-Feed port list; own decoding | [verified-hw] 2026-10-29 |
+| TCP 50051 | gRPC server (camera control, `frames.service.Frames`; see `xreal-eye-camera.md`) | own scan; SDK method names | [verified-hw] 2026-10-29 |
+| TCP 1234, 50052, 50180, 52988–52995 | open, silent on connect; purpose unknown | own scan | [verified-hw] 2026-10-29 |
 | TCP 52998 | IMU stream: 1000.0 Hz IMU (dt 0.98–1.02 ms, no gaps) + ~400 Hz magnetometer reports | one-xr, SamiMitwalli | [verified-hw] 1S fw 15.01.03.522 |
-| TCP 52999 | control (request/response) | one-xr | port open [verified-hw]; protocol [from-source:MIT] only |
+| TCP 52999 | control (request/response) | one-xr | port open [verified-hw]; GET software/DSP version [verified-hw] 2026-10-29 (below); other commands [from-source:MIT] only |
 | Video | USB-C DP alt mode, monitor EDID `MRG4102` "XREAL 1S" | vendor | [verified-hw] 1S fw 15.01.03.522 |
 
 ## Stream framing (port 52998)
@@ -35,10 +37,26 @@ Body (128 bytes, little-endian):
 **Sensor frame [verified-hw] 1S fw 15.01.03.522: X = right, Y = down, Z = forward, shared by gyro and accel** (derived from a cued rotation recording, `tests/fixtures/1s-rotate-fw15.01.03.522.*`). Turning left gives negative gyro Y; looking up gives positive gyro X; tilting to the left shoulder gives negative gyro Z. We map both sensors with `+z,-x,-y` (`XrealOneImuOptions.SensorToBody`) into the tracker body frame X forward, Y left, Z up. (one-xr's accel remap belongs to its own Euler convention; it is not a frame mismatch.)
 One-xr also subtracts a factory gyro bias (temperature-interpolated, read from the device config on the control port); we currently rely on our own still-detection bias estimator.
 
+## Control port framing (port 52999)
+Request: u16 BE magic, u32 BE length (= body + 4), u32 BE transaction id with the high bit set, body. GET requests use body `18 00`; a string reply body is the transaction id, then `22 <len> 12 <len> <UTF-8>`. [from-source:MIT] one-xr `XrControlProtocol.kt`; GET version [verified-hw] 2026-10-29.
+
+| Magic | Command | 1S reply 2026-10-29 |
+|-------|---------|---------------------|
+| `0x271D` | GET software version | `1.9.1.20260914175625` [verified-hw] |
+| `0x272D` | GET DSP version | `15.A.01.097_20250430` [verified-hw] |
+| `0x2729` | GET ID | serial number (string; keep out of the repo) [verified-hw] |
+| `0x271F` | GET config | ~220 KB factory calibration JSON (see `xreal-eye-camera.md`) [verified-hw] |
+| `0x2700`–`0x2710` | GET (unknown ids) | no reply at all, service keeps working [verified-hw] 2026-10-31 |
+| **`0x2711`** | **GET (unknown id) — do not send** | no reply, and the whole control service stops answering (TCP still accepts; replies never come, connections hang in FIN_WAIT2) until the USB cable is replugged; IMU and camera keep working [verified-hw] 2026-10-31 |
+
+**Unknown ids are not safe to probe:** a GET (`18 00`) on an id that is not a property can still trigger something (0x2711 stops the service), so the control port is not scanned blindly; only ids with a known meaning are sent [verified-hw] 2026-10-31.
+
+XREAL's updater (https://www.xreal.com/ota/) shows the full firmware as `15.1.03.603_20260914_15.A.01.097_20250430_1.9.1.20260914175625` on 2026-10-29 (user): `15.1.03.603_20260914` + DSP + software. The first part is not in any reply above; where it comes from (MCU over HID?) is [hypothesis] — found in M9 E0. The OSD's `15.01.03.522` on 2026-09-26 is probably that first part before an update [hypothesis].
+
 ## Control features (one-xr reports) [from-source:MIT], all [hypothesis] for 1S
 - `zeroView()` / recalibrate (recenter)
-- brightness, dimmer (electrochromic)
-- scene / input mode
+- brightness `0x271C` (0–9), dimmer `0x2727` (0 clear, 1 middle, 2 dark): SET body `1A <len> [08 <varint>]`, reply `22 00` or `22 02 08 <status>` (0 = accepted). [verified-hw] 1S 2026-11-28 with `xrs device set`: brightness 3 darker, 9 brighter; dimmer 2 darkens the lenses, 0 clears them; control port still answered afterwards.
+- scene mode `0x2829` (0 = buttons enabled), display input mode `0x2822` (0 = one picture, not side-by-side stereo): same SET format; only value 0 is allowed in our client. [verified-hw] 1S 2026-11-28: value 0 accepted, no visible change (the glasses were already in that state), control port still answered. What other values do is not tested.
 - key events (see `XREALKeyType` in `xreal-sdk.md`)
 - device id / firmware version
 
@@ -54,6 +72,7 @@ One-xr also subtracts a factory gyro bias (temperature-interpolated, read from t
 - wheaney/XRLinuxDriver — GPL-3.0, facts only.
 - MSmithDev/AirAPI_Windows — GPL-3.0, Air HID; facts only.
 - ar-drivers-rs — MIT, Air HID; reference for later Air support.
+- dripster82/ar_workspace_manager_for_xreal (macOS) — PolyForm Noncommercial (not compatible with our MIT code: facts only); vendors thejackimonster's xrealAir SDK (MIT). Read 2026-11-28 for a UltraWide command: **none found for the One series**. It has no control-port (52999) client and says in its own code that the One series' onboard mode (Anchor/Wide/Follow) cannot be read from the host, so it guesses from the 3840×1080 resolution, as we do. The only display-mode command is the **Air** MCU over HID (read 0x07 / write 0x08; values 1920×1080 at 60/72/90/120 Hz and 3840×1080 SBS 3D at 60/72/90 Hz) [from-source:MIT]. On Air that is SBS 3D, not the 1S's UltraWide; whether the 1S's unexplored vendor HID `MI_00` speaks the same MCU protocol is [hypothesis] and would need a user-approved probe (unknown commands can hang the glasses, see 0x2711).
 
 ## M1 verification checklist
 - [x] NCM adapter present with 1S; PC gets `169.254.2.10`
